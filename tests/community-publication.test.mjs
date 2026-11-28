@@ -7,7 +7,7 @@ import * as schedules from "../src/lib/schedule-policy.ts";
 import * as policy from "../src/lib/staff-access.ts";
 import * as certificates from "../src/lib/certificate-data.ts";
 import { buildPhonePush } from "../src/lib/phone-push.ts";
-import { eventRegistrationClosed } from "../src/lib/event-lifecycle.ts";
+import { eventRegistrationClosed, newestEventsFirst } from "../src/lib/event-lifecycle.ts";
 import { announcementExpired, notificationPublication, phoneDeliveryDue } from "../src/lib/notification-publication.ts";
 import { eventFormFields, normalizedEventTime } from "../src/lib/event-form.ts";
 import { notificationEdit } from "../src/lib/notification-edit.ts";
@@ -91,6 +91,18 @@ test("Publishing reserves a truck across barangays while allowing independent tr
   app.records.set("collection_trucks/truck-b", { name: "Truck B", available: false });
   await app.post({ ...schedule, id: "unavailable", barangay: "Solis", truckId: "truck-b", endTime: "09:00" }, 409);
   await app.post({ ...schedule, truckId: "truck-a", endTime: "10:00" });
+});
+
+test("The same truck cannot collect in Palsara and Sala at 9:00 AM on the same day", async () => {
+  const app = fixture();
+  app.records.set("collection_trucks/truck-a", { name: "Truck A", available: true });
+  const assigned = { ...schedule, time: "09:00", endTime: "10:00", truckId: "truck-a" };
+  await app.post({ ...assigned, id: "palsara-at-nine", barangay: "Palsara" });
+  const blocked = await app.post({ ...assigned, id: "sala-at-nine", barangay: "Sala" }, 409);
+  assert.match(blocked.error, /truck is already assigned/);
+  assert.equal(app.records.has("schedules/sala-at-nine"), false);
+  assert.equal(app.records.has("notifications/schedule_sala-at-nine"), false);
+  assert.equal(app.pushes.length, 1);
 });
 
 test("Publishing saves the schedule and in-app notice together and queues only the chosen barangay phone topic", async () => {
@@ -190,6 +202,33 @@ test("Event publication includes a targeted notification and preserves certifica
   const event=app.records.get("events/cleanup"); assert.equal(event.certificateEnabled,false); assert.equal(event.attendanceMethod,"manual"); assert.equal(event.time,"10:00 - 12:00");
   assert.equal(app.records.get("notifications/event_cleanup").recipients,"Calawit"); assert.equal(app.pushes[0].data.type,"event");
 });
+test("Publishing requires an end time after the start, and an invalid publish leaves the draft and inbox unchanged", async () => {
+  const app = fixture();
+  const event = { kind: "event", id: "end-time-test", barangay: "Sala", title: "Cleanup", dateISO: "2099-11-15", startTime: "09:00", certificateEnabled: false };
+  await app.draft(event);
+  for (const [endTime, message] of [[undefined, /Enter an end time/], ["09:00", /end time must be later/], ["08:59", /end time must be later/], ["25:00", /valid event end time/]]) {
+    const error = await app.post({ ...event, endTime }, 400);
+    assert.match(error.error, message);
+    assert.equal(app.records.get("events/end-time-test").status, "Draft");
+    assert.equal(app.records.has("notifications/event_end-time-test"), false);
+  }
+  assert.equal(app.pushes.length, 0);
+  await app.post({ ...event, endTime: "10:00" });
+  assert.equal(app.pushes.length, 1);
+});
+
+test("Events sort by publishing time ahead of creation time, and legacy dates are a fallback", () => {
+  const common = { status: "Upcoming", date: "2099-01-01" };
+  const events = [
+    { ...common, id: "legacy-publish", createdAt: { toMillis: () => 200 }, dateISO: "2099-01-05" },
+    { ...common, id: "future-without-post-date", dateISO: "2099-12-01" },
+    { ...common, id: "published-draft", createdAt: { toMillis: () => 100 }, publishedAt: { toMillis: () => 400 } },
+    { ...common, id: "draft", createdAt: { toMillis: () => 300 }, status: "Draft" },
+  ];
+  assert.deepEqual(newestEventsFirst(events).map(event => event.id), ["published-draft", "draft", "legacy-publish", "future-without-post-date"]);
+  assert.equal(events[0].id, "legacy-publish");
+});
+
 test("Registration closes after the event's Manila end time and for completed/cancelled events", () => {
   const now=Date.parse("2026-10-17T12:00:00+08:00");
   const event={status:"Upcoming",dateISO:"2026-10-17",time:"10:00 - 13:00"};
@@ -201,10 +240,14 @@ test("An incomplete event draft can be resumed and published exactly once withou
   const app=fixture();
   const draft={id:"draft-cleanup",title:"Cleanup",barangay:"Sala",certificateEnabled:false};
   await app.draft(draft);assert.equal(app.records.get("events/draft-cleanup").status,"Draft");assert.equal(app.pushes.length,0);assert.equal(app.records.size,2);
+  const originalCreatedAt = app.records.get("events/draft-cleanup").createdAt;
   await app.draft({...draft,description:"Bring gloves"});assert.equal(app.records.get("events/draft-cleanup").description,"Bring gloves");
   const publish={...draft,kind:"event",dateISO:"2099-11-15",startTime:"9:00 AM",endTime:"12:00 PM"};
   await app.post(publish);await app.post(publish);
-  assert.equal(app.records.get("events/draft-cleanup").status,"Upcoming");assert.equal(app.pushes.length,1);
+  const posted = app.records.get("events/draft-cleanup");
+  assert.equal(posted.status,"Upcoming");assert.equal(app.pushes.length,1);
+  assert.equal(posted.createdAt, originalCreatedAt);
+  assert.ok(posted.publishedAt);
   await app.draft(draft,409);
 });
 
@@ -227,7 +270,7 @@ test("Revoked staff, barangay staff, and another official cannot overwrite an ev
     const app=fixture(options);await app.draft(body,options.signedOut?401:403);assert.equal(app.records.size,1);
   }
   const app=fixture();app.records.set("events/draft",{status:"Draft",createdBy:"other-official"});await app.draft(body,409);
-  await app.post({...body,kind:"event",dateISO:"2099-11-15",startTime:"09:00"},409);assert.equal(app.pushes.length,0);
+  await app.post({...body,kind:"event",dateISO:"2099-11-15",startTime:"09:00",endTime:"10:00"},409);assert.equal(app.pushes.length,0);
 });
 
 test("Notification edits preserve the original delivery record and audience and publish one new update",async()=>{
@@ -244,7 +287,7 @@ test("New collections, event publication and drafts cannot backdate or use elaps
   t.mock.method(Date,"now",()=>Date.parse("2026-11-02T13:30:25+08:00"));
   for(const [date,time] of [["2026-11-01","23:59"],["2026-11-02","13:29"],["2026-11-02","13:30"]]) {
     const app=fixture();await app.post({...schedule,date,time},400);assert.equal(app.records.size,1);assert.equal(app.pushes.length,0);
-    const event={id:"new-event",title:"Cleanup",barangay:"Sala",certificateEnabled:false,dateISO:date,startTime:time};
+    const event={id:"new-event",title:"Cleanup",barangay:"Sala",certificateEnabled:false,dateISO:date,startTime:time,endTime:"23:59"};
     await app.post({...event,kind:"event"},400);await app.draft(event,400);assert.equal(app.records.size,1);assert.equal(app.pushes.length,0);
   }
   const future=fixture();await future.post({...schedule,date:"2026-11-02",time:"13:31"});assert.equal(future.pushes.length,1);
@@ -253,7 +296,7 @@ test("New collections, event publication and drafts cannot backdate or use elaps
 
 test("Publishing an expired saved draft fails, while retrying a committed publication remains safe", async t => {
   let now=Date.parse("2026-11-02T13:30:00+08:00");t.mock.method(Date,"now",()=>now);
-  const app=fixture(),details={id:"expiring",title:"Cleanup",barangay:"Sala",dateISO:"2026-11-02",startTime:"13:31",certificateEnabled:false};
+  const app=fixture(),details={id:"expiring",title:"Cleanup",barangay:"Sala",dateISO:"2026-11-02",startTime:"13:31",endTime:"15:00",certificateEnabled:false};
   await app.draft(details);now+=120_000;await app.post({...details,kind:"event"},400);
   assert.equal(app.records.get("events/expiring").status,"Draft");assert.equal(app.pushes.length,0);
   now-=120_000;await app.post({...details,kind:"event"});now+=120_000;await app.post({...details,kind:"event"});assert.equal(app.pushes.length,1);

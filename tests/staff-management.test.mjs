@@ -24,7 +24,7 @@ function fixture(options = {}) {
   const identity = { uid: "menro", staffRole: "admin", email_verified: true, auth_time: now, ...options.identity };
   let sequence = 0;
   const ref = path => ({ path, get: async () => snapshot(records, { path }) });
-  const query = target => ({ ...target, get: async () => snapshot(records, target), limit: () => query(target) });
+  const query = target => ({ ...target, get: async () => snapshot(records, target), limit: () => query(target), select: () => query(target) });
   const collection = name => ({
     doc: id => ref(name + "/" + (id || "audit-" + ++sequence)),
     get: async () => snapshot(records, { collection: name }),
@@ -93,11 +93,11 @@ function fixture(options = {}) {
     "@/lib/staff-auth": staffAuth, "@/lib/staff-access": policy };
   const exported = {};
   new Function("require", "exports", compiled)(name => modules[name] || require(name), exported);
-  return { records, account, revoked, batches, now, async get(email, status = 200) {
-    const response = await exported.GET(new Request("http://127.0.0.1:3000/api/staff/manage" + (email === undefined ? "" : "?email=" + encodeURIComponent(email))));
+  return { records, account, revoked, batches, now, async get(email, status = 200, params = "") {
+    const response = await exported.GET(new Request("http://127.0.0.1:3000/api/staff/manage" + (email === undefined ? params : "?email=" + encodeURIComponent(email))));
     const result = await response.json();
     assert.equal(response.status, status, result.error || "Expected response");
-    assert.equal(response.headers.get("Cache-Control"), status === 200 ? "private, no-store" : null);
+    assert.equal(response.headers.get("Cache-Control"), status === 200 ? (params ? "no-store" : "private, no-store") : null);
     return result;
   }, async post(body, status = 200) {
     const response = await exported.POST(new Request("http://127.0.0.1:3000/api/staff/manage", { method: "POST", body: JSON.stringify({ userId: "official", ...body }) }));
@@ -128,6 +128,53 @@ test("Legacy approvals still grant only the selected barangay", async () => {
   assert.equal(app.records.get("users/official").role, "Semi-Admin");
   assert.equal(app.account.customClaims.staffRole, "semi-admin"); assert.equal(app.account.customClaims.staffBarangay, "Sala");
 });
+test("MENRO can change each barangay limit and lowering it keeps current accounts active", async () => {
+  const app = fixture({ profile: { role: "Semi-Admin", accessStatus: "active" } });
+  const getSala = async () => (await app.get(undefined, 200, "?counts=barangay")).barangays.find(row => row.name === "Sala");
+  assert.deepEqual(await getSala(), { name: "Sala", count: 1, limit: null });
+  await app.post({ action: "set-barangay-limit", barangay: "Sala", limit: 2 });
+  await app.post({ action: "set-barangay-limit", barangay: "Palsara", limit: 3 });
+  await app.post({ action: "set-barangay-limit", barangay: "Sala", limit: 0 });
+  assert.deepEqual(await getSala(), { name: "Sala", count: 1, limit: 0 });
+  assert.equal(app.records.get("users/official").accessStatus, "active");
+  assert.equal(app.records.get("barangay_staff_limits/Palsara").limit, 3);
+  assert.equal(app.revoked.length, 0);
+  await app.post({ action: "assign", role: "Semi-Admin", barangay: "Sala", identityConfirmed: true });
+  await app.post({ action: "set-barangay-limit", barangay: "Sala", limit: null });
+  assert.equal((await getSala()).limit, null);
+  for (const limit of [1.5, -1, "2", undefined]) {
+    await app.post({ action: "set-barangay-limit", barangay: "Sala", limit }, 400);
+  }
+  await app.post({ action: "set-barangay-limit", barangay: "Unknown", limit: 2 }, 400);
+});
+
+test("Full barangays block approvals, reactivations and transfers before changing access", async () => {
+  const extraRecords = [
+    ["barangay_staff_limits/Sala", { limit: 2 }],
+    ["users/captain", { role: "Semi-Admin", barangay: "Sala", accessStatus: "active" }],
+    ["users/secretary", { role: "semi-admin", barangay: "Sala", accessStatus: "activating" }],
+    ["users/suspended", { role: "Semi-Admin", barangay: "Sala", accessStatus: "suspended" }],
+    ["users/resident", { role: "Resident", barangay: "Sala", accessStatus: "active" }],
+  ];
+  for (const [action, profile] of [
+    ["approve", { role: "Semi-Admin", accessStatus: "needs-review", barangay: "Sala" }],
+    ["reactivate", { role: "Semi-Admin", accessStatus: "suspended", barangay: "Sala" }],
+    ["assign", { role: "Semi-Admin", accessStatus: "active", barangay: "Palsara" }],
+  ]) {
+    const app = fixture({ profile, extraRecords });
+    const body = { action, role: "Semi-Admin", barangay: "Sala", identityConfirmed: true };
+    const refused = await app.post(body, 409);
+    assert.match(refused.error, /Sala has reached its Semi-Admin account limit \(2\)/);
+    assert.deepEqual(app.records.get("users/official"), profile);
+    assert.equal(app.revoked.length, 0);
+    assert.equal(app.records.get("staff_requests/official").status, "pending");
+    await app.post({ action: "set-barangay-limit", barangay: "Sala", limit: 3 });
+    await app.post(body);
+    assert.equal(app.records.get("users/official").accessStatus, "active");
+    assert.equal(app.account.customClaims.staffBarangay, "Sala");
+  }
+});
+
 test("Unauthorized, old-session and self-access changes are blocked before writes", async () => {
   for (const [options, status] of [[{ signedOut: true }, 401], [{ identity: { staffRole: "semi-admin" } }, 403], [{ identity: { auth_time: Math.floor(Date.now() / 1000) - 301 } }, 401]]) {
     const app = fixture(options);

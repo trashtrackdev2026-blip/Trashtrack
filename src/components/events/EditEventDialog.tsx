@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { STAFF_BARANGAYS } from "@/lib/staff-access";
 import { eventRequest } from "@/lib/event-client";
 import { eventEditorTime, eventEditorDate } from "@/lib/event-edit";
+import { eventEndTimeError } from "@/lib/event-form";
 import { assertFutureSchedule, schedulingBounds, schedulingError } from "@/lib/scheduling-time";
 import { useSchedulingClock } from "@/lib/use-scheduling-clock";
 import { EVENT_CATEGORIES, canonicalEventCategory } from "@/lib/event-categories";
@@ -21,20 +22,24 @@ export function EditEventDialog({ event, onClose }: { event: EditableEvent; onCl
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   async function save(e: React.FormEvent) {
-    e.preventDefault(); if (saving) return;
+    e.preventDefault(); if (saving || endTimeError) return;
     setSaving(true); setError("");
     try { assertFutureSchedule(form.dateISO, form.startTime); await eventRequest("/api/events/manage", { action: "edit", eventId: event.id, ...form }); onClose(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Event details could not be saved."); }
     finally { setSaving(false); }
   }
   const field = (name: keyof typeof form, value: string) => setForm(current => ({ ...current, [name]: value }));
+  const endTimeError = eventEndTimeError(form.startTime, form.endTime);
   const bounds = schedulingBounds(form.dateISO, now), dateTimeError = schedulingError(form.dateISO, form.startTime, now);
   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}><DialogContent className="sm:max-w-2xl" showCloseButton={!saving}>
     <DialogHeader><DialogTitle>Edit community event</DialogTitle><DialogDescription>Update the published event details. Registered participants and attendance are kept.</DialogDescription></DialogHeader>
     <form onSubmit={save} className="space-y-4">
       <label className="block">Event title<Input required maxLength={150} value={form.title} onChange={e => field("title", e.target.value)} /></label>
       <label className="block">Barangay<select required value={form.barangay} onChange={e => field("barangay", e.target.value)} className="mt-1 w-full rounded-lg border p-2">{[...STAFF_BARANGAYS, "All Barangays"].map(name => <option key={name}>{name}</option>)}</select></label>
-      <div className="grid gap-3 sm:grid-cols-3"><label>Start time<Input required type="time" min={bounds.minTime} value={form.startTime} onChange={e => field("startTime", e.target.value)} /></label><label>End time<Input type="time" min={form.startTime || bounds.minTime} value={form.endTime} onChange={e => field("endTime", e.target.value)} /></label><label>Date<Input required type="date" min={bounds.minDate} value={form.dateISO} onChange={e => field("dateISO", e.target.value)} /></label></div>
+      <div className="grid gap-3 sm:grid-cols-3"><label>Start time<Input required type="time" min={bounds.minTime} value={form.startTime} onChange={e => field("startTime", e.target.value)} /></label><label>End time<Input required type="time" min={form.startTime || bounds.minTime} value={form.endTime} onChange={e => field("endTime", e.target.value)}
+        aria-invalid={!!endTimeError} aria-describedby={endTimeError ? "edit-event-end-time-error" : undefined} />
+        {endTimeError && <span id="edit-event-end-time-error" role="alert" className="mt-1 block text-sm text-red-700">{endTimeError}</span>}
+      </label><label>Date<Input required type="date" min={bounds.minDate} value={form.dateISO} onChange={e => field("dateISO", e.target.value)} /></label></div>
       <p className="text-xs text-muted-foreground">Choose a future start in Philippine time. The end must be later on the same date.</p>
       {dateTimeError && <p role="alert" className="text-red-700">{dateTimeError}</p>}
       <label className="block">Location<Input maxLength={240} value={form.location} onChange={e => field("location", e.target.value)} /></label>

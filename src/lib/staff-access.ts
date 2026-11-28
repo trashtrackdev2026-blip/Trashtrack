@@ -35,6 +35,15 @@ export function staffRole(value: unknown): StaffRole | null {
   const role = typeof value === "string" ? value.trim().toLowerCase() : "";
   return role === "admin" || role === "semi-admin" ? role : null;
 }
+export function barangayStaffLimit(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export function occupiesBarangayStaffSlot(profile: Record<string, unknown>, barangay: string) {
+  return staffRole(profile.role) === "semi-admin" && profile.barangay === barangay
+    && (profile.accessStatus === "active" || profile.accessStatus === "activating");
+}
+
 export function validStaffBarangay(value: unknown): value is string {
   return typeof value === "string" && (STAFF_BARANGAYS as readonly string[]).includes(value);
 }

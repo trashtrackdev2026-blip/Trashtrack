@@ -14,6 +14,17 @@ export function normalizedEventTime(value: unknown): string {
   return hour <= 23 && Number(match[2]) <= 59 ? `${String(hour).padStart(2,"0")}:${match[2]}` : "";
 }
 
+export function eventEndTimeError(start: unknown, end: unknown, draft = false): string | null {
+  if (end == null || typeof end === "string" && !end.trim()) {
+    return draft ? null : "Enter an end time for the event.";
+  }
+  const startTime = normalizedEventTime(start);
+  const endTime = normalizedEventTime(end);
+  if (!endTime) return "Choose a valid event end time, including AM or PM.";
+  if (startTime && endTime <= startTime) return "The end time must be later than the start time on the event date. Check AM and PM.";
+  return null;
+}
+
 export function eventFormFields(body: Record<string, unknown>, draft = false, legacyCategory = "") {
   const text = (name: string, max: number) => typeof body[name] === "string" ? body[name].trim().slice(0,max) : "";
   const title = text("title",150), barangay = text("barangay",80);
@@ -21,8 +32,8 @@ export function eventFormFields(body: Record<string, unknown>, draft = false, le
   if (!(STAFF_BARANGAYS as readonly string[]).includes(barangay) && barangay !== "All Barangays") throw new StaffAccessError("Select the event barangay.",400);
   const startTime = normalizedEventTime(body.startTime), endTime = normalizedEventTime(body.endTime);
   if ((!draft || String(body.startTime || "").trim()) && !startTime) throw new StaffAccessError("Choose a valid event start time, including AM or PM.",400);
-  if (String(body.endTime || "").trim() && !endTime) throw new StaffAccessError("Choose a valid event end time, including AM or PM.",400);
-  if (startTime && endTime && endTime <= startTime) throw new StaffAccessError("The end time must be later than the start time on the event date. Check AM and PM.",400);
+  const endError = eventEndTimeError(body.startTime, body.endTime, draft);
+  if (endError) throw new StaffAccessError(endError, 400);
   const date = draft && !body.dateISO ? {iso:"",display:""} : eventDate({dateISO:body.dateISO});
   const settings = draft || body.certificateEnabled === false ? {
     certificateEnabled:body.certificateEnabled !== false, certificateSignatory:text("certificateSignatory",100),

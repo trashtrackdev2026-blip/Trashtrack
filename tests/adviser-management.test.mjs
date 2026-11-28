@@ -87,7 +87,7 @@ test("Event edit endpoint keeps attendance and certificates while applying valid
 test("Event edits and certificate date changes cannot bypass the Philippine scheduling clock", async t => {
   t.mock.method(Date,"now",()=>Date.parse("2026-11-02T13:30:25+08:00"));
   const app=fixture(),before=structuredClone([...app.records]);
-  const details={action:"edit",eventId:"one",title:"Cleanup",barangay:"Sala",dateISO:"2026-11-01",startTime:"07:00",certificateEnabled:false};
+  const details={action:"edit",eventId:"one",title:"Cleanup",barangay:"Sala",dateISO:"2026-11-01",startTime:"07:00",endTime:"15:00",certificateEnabled:false};
   await app.post("events",details,400);
   await app.post("events",{...details,dateISO:"2026-11-02",startTime:"13:30"},400);
   await app.post("events",{action:"certificateSettings",eventId:"one",dateISO:"2026-11-01",certificateEnabled:false},400);

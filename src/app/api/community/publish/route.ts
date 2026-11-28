@@ -49,9 +49,10 @@ export async function POST(request: Request) {
         assertCollectionAvailable(publication.post, schedules.docs.map(doc => doc.data()));
         tx.set(dayRef, { revision: Number(day.data()?.revision || 0) + 1 });
       }
-      const post = { ...publication.post, ...(truckName ? { truckName } : {}), createdBy: identity.uid, publicationHash: hash, createdAt: FieldValue.serverTimestamp() };
-      if (publishingDraft) tx.update(postRef,{...post,publishedAt:FieldValue.serverTimestamp()});
-      else tx.create(postRef,post);
+      const post = { ...publication.post, ...(truckName ? { truckName } : {}), createdBy: identity.uid, publicationHash: hash };
+      const postedAt = FieldValue.serverTimestamp();
+      if (publishingDraft) tx.update(postRef, { ...post, publishedAt: postedAt, ...(postSnap.data()?.createdAt ? {} : { createdAt: postedAt }) });
+      else tx.create(postRef, { ...post, createdAt: postedAt, ...(body.kind === "event" ? { publishedAt: postedAt } : {}) });
       const message = truckNotice ? truckNotice + "\n" + publication.announcement.message : publication.announcement.message;
       tx.create(noticeRef, { ...publication.announcement, message, sourceId: body.id, push: true, pushStatus: "pending", isRead: false, createdBy: identity.uid,
         createdAt: FieldValue.serverTimestamp(), timestamp: FieldValue.serverTimestamp() });

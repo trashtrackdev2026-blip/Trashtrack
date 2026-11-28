@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import { authenticatedStaff, requireStaffSecurity, staffApiError } from "@/lib/staff-auth";
-import { StaffAccessError, validStaffBarangay, staffAccessProblem, staffAssignmentFields, staffRole, requestFields, STAFF_BARANGAYS } from "@/lib/staff-access";
+import { StaffAccessError, validStaffBarangay, staffAccessProblem, staffAssignmentFields, staffRole, requestFields, STAFF_BARANGAYS, barangayStaffLimit, occupiesBarangayStaffSlot } from "@/lib/staff-access";
 
 export async function GET(request: Request) {
   try {
@@ -11,13 +11,17 @@ export async function GET(request: Request) {
     const auth = getAuth(app);
     const params = new URL(request.url).searchParams;
     if (params.get("counts") === "barangay") {
-      const snapshot = await db.collection("users").where("role", "in", ["Semi-Admin", "semi-admin"]).select("barangay", "accessStatus").get();
+      const [snapshot, configured] = await Promise.all([
+        db.collection("users").where("role", "in", ["Semi-Admin", "semi-admin"]).select("barangay", "role", "accessStatus").get(),
+        db.collection("barangay_staff_limits").get(),
+      ]);
+      const limits = new Map(configured.docs.map(doc => [doc.id, barangayStaffLimit(doc.data().limit)]));
       const counts = new Map<string, number>(STAFF_BARANGAYS.map(name => [name, 0]));
       for (const doc of snapshot.docs) {
         const { barangay, accessStatus } = doc.data();
         if (accessStatus === "active" && validStaffBarangay(barangay)) counts.set(barangay, (counts.get(barangay) || 0) + 1);
       }
-      return Response.json({ barangays: [...counts].map(([name, count]) => ({ name, count })) }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ barangays: [...counts].map(([name, count]) => ({ name, count, limit: limits.get(name) ?? null })) }, { headers: { "Cache-Control": "no-store" } });
     }
     const email = params.get("email");
     if (email !== null) {
@@ -69,6 +73,25 @@ export async function POST(request: Request) {
     const { app, db, identity } = await authenticatedStaff(request, true, true);
     await requireStaffSecurity();
     const body = await request.json().catch(() => null);
+    if (body?.action === "set-barangay-limit") {
+      const name = body.barangay;
+      const limit = barangayStaffLimit(body.limit);
+      if (!validStaffBarangay(name) || (body.limit !== null && limit === null)) {
+        throw new StaffAccessError("Choose a barangay and enter a whole number of accounts, or leave the limit blank.", 400);
+      }
+      const ref = db.collection("barangay_staff_limits").doc(name);
+      await db.runTransaction(async tx => {
+        const [actor, saved] = await Promise.all([tx.get(db.collection("users").doc(identity.uid)), tx.get(ref)]);
+        if (staffRole(actor.data()?.role) !== "admin" || staffAccessProblem(actor.data() || {}, identity as unknown as Record<string, unknown>)) {
+          throw new StaffAccessError("Your access changed. Sign in again.");
+        }
+        const previous = barangayStaffLimit(saved.data()?.limit);
+        if (previous === limit) return;
+        tx.set(ref, { limit, updatedBy: identity.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        tx.create(db.collection("audit_logs").doc(), { action: "staff.barangay-limit", actor: identity.uid, target: name, barangay: name, from: previous, to: limit, at: FieldValue.serverTimestamp() });
+      });
+      return Response.json({ saved: true });
+    }
     if (!body || !["approve", "assign", "recover", "reject", "suspend", "reactivate"].includes(body.action) || typeof body.userId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.userId)) throw new StaffAccessError("Choose a valid staff action.", 400);
     if (body.userId === identity.uid) throw new StaffAccessError("You cannot change your own staff access.", 409);
     const assignment = ["approve", "assign"].includes(body.action) ? staffAssignmentFields(body) : null;
@@ -88,6 +111,19 @@ export async function POST(request: Request) {
       ]);
       if (staffRole(actorSnap.data()?.role) !== "admin" || staffAccessProblem(actorSnap.data() || {}, identity as unknown as Record<string, unknown>)) throw new StaffAccessError("Your access changed. Sign in again.");
       const current = targetSnap.data();
+      async function reserveBarangaySlot(barangay: string) {
+        if (current && occupiesBarangayStaffSlot(current, barangay)) return;
+        const ref = db.collection("barangay_staff_limits").doc(barangay);
+        const configured = await tx.get(ref);
+        const limit = barangayStaffLimit(configured.data()?.limit);
+        if (limit !== null) {
+          const staff = await tx.get(db.collection("users").where("role", "in", ["Semi-Admin", "semi-admin"]));
+          const used = staff.docs.filter(doc => occupiesBarangayStaffSlot(doc.data(), barangay)).length;
+          if (used >= limit) throw new StaffAccessError(`${barangay} has reached its Semi-Admin account limit (${limit}). Update the limit in Settings or free a slot before continuing.`, 409);
+        }
+        // Competing activations and settings changes serialize on this barangay.
+        tx.set(ref, { lastAdmission: operation }, { merge: true });
+      }
       if (body.action === "recover") {
         if (String(current?.role).toLowerCase() === "resident" && !requestSnap.data()) throw new StaffAccessError("Resident emails cannot be converted into staff accounts. Ask the official to register a separate staff email.", 409);
         if (targetAuth.disabled || ["suspended", "disabled", "activating"].includes(String(current?.accessStatus))) throw new StaffAccessError("Resolve this account's existing staff access before adding a request.", 409);
@@ -106,12 +142,14 @@ export async function POST(request: Request) {
         const details = requestFields({ ...requestSnap.data(), ...(typeof body.position === "string" ? { position: body.position } : {}) });
         const approved = { ...assignment!, name: details.name, position: details.position,
           email: targetAuth.email, contact: details.contact, mfaRequired: current?.mfaRequired === true || actorSnap.data()?.mfaRequired === true };
+        await reserveBarangaySlot(approved.barangay);
         tx.set(targetRef, { ...approved, accessStatus: "activating", pendingAccessOperation: operation }, { merge: true });
         return approved;
       }
       if (body.action === "assign") {
         if (staffRole(current?.role) === "admin") throw new StaffAccessError("MENRO Admin roles cannot be changed through barangay staff management.", 403);
         if (!current || !staffRole(current.role) || current.accessStatus !== "active" || targetAuth.disabled) throw new StaffAccessError("Reactivate or approve this staff account before changing its access.", 409);
+        await reserveBarangaySlot(assignment!.barangay);
         tx.update(targetRef, { ...assignment!, accessStatus: "activating", pendingAccessOperation: operation,
           accessChangedBy: identity.uid, accessChangedAt: FieldValue.serverTimestamp() });
         return { ...current, ...assignment! };
@@ -122,7 +160,10 @@ export async function POST(request: Request) {
       } else {
         if (!current || !staffRole(current.role)) throw new StaffAccessError("Staff account not found.", 404);
         if (body.action === "suspend" && staffRole(current.role) === "admin" && masters.docs.filter(doc => doc.data().accessStatus === "active").length <= 1) throw new StaffAccessError("The last active Master Admin cannot be suspended.", 409);
-        if (body.action === "reactivate" && staffRole(current.role) === "semi-admin" && !validStaffBarangay(current.barangay)) throw new StaffAccessError("Approve a valid barangay assignment before reactivation.", 409);
+        if (body.action === "reactivate" && staffRole(current.role) === "semi-admin") {
+          if (!validStaffBarangay(current.barangay)) throw new StaffAccessError("Approve a valid barangay assignment before reactivation.", 409);
+          await reserveBarangaySlot(current.barangay);
+        }
         tx.update(targetRef, { accessStatus: body.action === "suspend" ? "suspended" : "activating",
           pendingAccessOperation: operation, accessChangedBy: identity.uid, accessChangedAt: FieldValue.serverTimestamp() });
       }
