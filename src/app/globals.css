@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "./balete-theme.css";
 @import "./forest-theme.css";
+@import "./dashboard-mobile.css";
 
 @custom-variant dark (&:is(.dark *));
 

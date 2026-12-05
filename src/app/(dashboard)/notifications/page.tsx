@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordCell } from "@/components/ui/record-cell";
+
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -247,7 +249,7 @@ export default function NotificationsPage() {
         {/* Table Area */}
         <div className="tt-surface overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left">
+            <table role="table" className="tt-record-table w-full text-left">
               <thead className="bg-slate-50/50 border-b border-slate-100">
                 <tr>
                   <th className="py-4 px-6 text-xs font-bold text-slate-700 w-1/3">Title</th>
@@ -258,10 +260,10 @@ export default function NotificationsPage() {
                   <th className="py-4 px-6 text-xs font-bold text-slate-700 text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody role="rowgroup" className="divide-y divide-slate-100">
                 {filteredNotifications.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage).map((notif) => (
-                  <tr key={notif.id} className="hover:bg-slate-50 transition-colors group">
-                    <td className="py-4 px-6">
+                  <tr role="row" key={notif.id} className="hover:bg-slate-50 transition-colors group">
+                    <RecordCell mobile="title" className="py-4 px-6">
                       <div className="flex items-start gap-4">
                         <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 mt-1 ${notif.type.toLowerCase() === 'report' ? 'bg-orange-50 text-orange-500' : notif.type.toLowerCase() === 'schedule' ? 'bg-blue-50 text-blue-500' : 'bg-[#E8F5E9] text-[#2E7D32]'}`}>
                           {notif.type.toLowerCase() === 'report' ? <AlertTriangle className="w-5 h-5" /> : notif.type.toLowerCase() === 'schedule' ? <CalendarDays className="w-5 h-5" /> : <Megaphone className="w-5 h-5" />}
@@ -271,28 +273,28 @@ export default function NotificationsPage() {
                           <span className="text-[11px] text-slate-500 leading-snug line-clamp-2 max-w-sm">{notif.message}</span>
                         </div>
                       </div>
-                    </td>
-                    <td className="py-4 px-6">
+                    </RecordCell>
+                    <RecordCell label="Category" className="py-4 px-6">
                       <span className={`text-[10px] font-bold px-3 py-1 rounded-full whitespace-nowrap ${notif.type.toLowerCase() === 'report' ? 'text-orange-600 bg-orange-50' : notif.type.toLowerCase() === 'schedule' ? 'text-blue-600 bg-blue-50' : 'text-[#2E7D32] bg-[#E8F5E9]'}`}>
                         {notificationCategoryLabel(notif.type).toUpperCase()}
                       </span>
-                    </td>
-                    <td className="py-4 px-6">
+                    </RecordCell>
+                    <RecordCell label="Audience" className="py-4 px-6">
                       <span className="text-xs font-semibold text-slate-700">{notif.recipients}</span>
-                    </td>
-                    <td className="py-4 px-6">
+                    </RecordCell>
+                    <RecordCell label="Date sent" className="py-4 px-6">
                       <div className="flex flex-col">
                         <span className="text-xs font-semibold text-slate-900">{notif.date || 'Recently'}</span>
                         {notif.endDate && <span className="mt-1 text-xs text-slate-600">Ends {notif.endDate}</span>}
                         {announcementExpired(notif.endDate, announcementClock) && <span className="mt-1 text-xs font-semibold text-amber-900">Expired</span>}
                       </div>
-                    </td>
-                    <td className="py-4 px-6">
+                    </RecordCell>
+                    <RecordCell label="Status" className="py-4 px-6">
                       <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-3 py-1 rounded-full ${!notif.push ? 'text-slate-600 bg-slate-100' : notif.pushStatus === 'failed' ? 'text-red-800 bg-red-50' : notif.pushStatus === 'queued' ? 'text-[#174c39] bg-[#e8f0dc]' : 'text-amber-900 bg-amber-50'}`}>
                         {notificationDeliveryLabel(notif.push,notif.pushStatus)} {notif.push && notif.pushStatus === "queued" && <Check className="w-3 h-3" />}
                       </span>
-                    </td>
-                    <td className="py-4 px-6">
+                    </RecordCell>
+                    <RecordCell mobile="actions" className="py-4 px-6">
                       <div className="flex items-center justify-center gap-2">
                         {notif.push && notif.pushStatus !== "queued" && <Button disabled={retrying !== null} variant="outline" size="sm" onClick={() => void retryPhone(notif.id)}>{retrying === notif.id ? "Queuing..." : "Retry phone delivery"}</Button>}
                         <Button
@@ -308,7 +310,7 @@ export default function NotificationsPage() {
                           <Trash2 className="w-4 h-4" />
                         </Button>
                       </div>
-                    </td>
+                    </RecordCell>
                   </tr>
                 ))}
               </tbody>
@@ -326,10 +328,11 @@ export default function NotificationsPage() {
               <div className="py-4 px-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between bg-white gap-4">
                 <span className="text-xs text-slate-500 font-medium">Showing {startItem} to {endItem} of {filteredNotifications.length} notifications</span>
 
-                <div className="flex items-center gap-1">
+                <div className="tt-page-buttons flex items-center gap-1">
                   <Button
                     variant="outline"
                     size="icon"
+                    aria-label="Previous notification page"
                     className="w-8 h-8 rounded-md border-slate-200 disabled:opacity-50"
                     disabled={safePage === 1}
                     onClick={() => setCurrentPage(Math.max(1,safePage - 1))}
@@ -349,7 +352,8 @@ export default function NotificationsPage() {
                         key={pageNum}
                         variant="outline"
                         size="icon"
-                        className={`w-8 h-8 rounded-md border-slate-200 ${safePage === pageNum ? 'bg-[#1B5E20] text-white border-[#1B5E20] hover:bg-[#2E7D32] hover:text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+                        aria-current={safePage === pageNum ? "page" : undefined}
+                        className={`tt-page-number w-8 h-8 rounded-md border-slate-200 ${safePage === pageNum ? 'bg-[#1B5E20] text-white border-[#1B5E20] hover:bg-[#2E7D32] hover:text-white' : 'text-slate-600 hover:bg-slate-50'}`}
                         onClick={() => setCurrentPage(pageNum)}
                       >
                         {pageNum}
@@ -359,11 +363,11 @@ export default function NotificationsPage() {
 
                   {totalPages > 5 && currentPage < totalPages - 2 && (
                     <>
-                      <span className="text-slate-400 px-1">...</span>
+                      <span className="tt-page-ellipsis text-slate-400 px-1">...</span>
                       <Button
                         variant="outline"
                         size="icon"
-                        className="w-8 h-8 rounded-md border-slate-200 text-slate-600 hover:bg-slate-50"
+                        className="tt-page-number w-8 h-8 rounded-md border-slate-200 text-slate-600 hover:bg-slate-50"
                         onClick={() => setCurrentPage(totalPages)}
                       >
                         {totalPages}
@@ -374,6 +378,7 @@ export default function NotificationsPage() {
                   <Button
                     variant="outline"
                     size="icon"
+                    aria-label="Next notification page"
                     className="w-8 h-8 rounded-md border-slate-200 disabled:opacity-50"
                     disabled={safePage === totalPages}
                     onClick={() => setCurrentPage(Math.min(totalPages,safePage + 1))}

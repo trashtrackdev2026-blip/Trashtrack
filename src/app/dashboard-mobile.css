@@ -1,0 +1,135 @@
+/* Phone layout for the MENRO and barangay workspaces. */
+.tt-page-hero { display: contents; }
+.tt-topbar .tt-phone-menu, .tt-phone-section, .tt-day-count, .tt-record-label { display: none; }
+
+@media (width < 48rem) {
+  .tt-page-header { display: contents; }
+  .tt-page-header::before { content: none; }
+  .tt-topbar {
+    position: sticky;
+    z-index: 30;
+    top: 0;
+    flex: none;
+    min-height: 60px;
+    padding: env(safe-area-inset-top, 0px) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+    background: #0d3d2d;
+    color: #fffef5;
+    box-shadow: 0 2px 10px #092c2326;
+  }
+  .tt-topbar .tt-breadcrumb, .tt-topbar .tt-desktop-menu { display: none; }
+  .tt-topbar .tt-phone-menu { display: inline-grid; margin-left: 0; }
+  .tt-topbar .tt-icon-control {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    color: #f1f7ed;
+    text-shadow: none;
+  }
+  .tt-topbar .tt-icon-control:hover { background: #e1ecdb24; color: #fff; }
+  .tt-phone-section { display: grid; min-width: 0; padding-block: 5px; line-height: 1.15; }
+  .tt-phone-section strong { font: 650 17px/1.05 var(--font-outfit), sans-serif; }
+  .tt-phone-section > span { margin-top: 4px; color: #c4d6bf; font-size: 11px; }
+  .tt-mobile-navigation .tt-sidebar { min-height: 0; padding: max(20px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); }
+  .tt-mobile-navigation .tt-sidebar-brand { margin: 4px 40px 19px 0; }
+  .tt-mobile-navigation .tt-nav-link { min-height: 46px; }
+  .tt-mobile-navigation > [data-slot=sheet-close] { min-width: 44px; min-height: 44px; }
+  .tt-page-hero {
+    position: relative;
+    isolation: isolate;
+    display: block;
+    flex: none;
+    padding: 0 16px 23px;
+    background: #284f3d;
+  }
+  .tt-page-hero::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(100deg, #0a3328df, #0a33286e);
+    content: "";
+  }
+  .tt-page-heading, .tt-page-header-home .tt-page-heading { min-height: 0; padding: 20px 0 0; gap: 14px; }
+  .tt-page-heading h1, .tt-page-header-home h1 { font-size: clamp(26px, 7.6vw, 36px); line-height: 1.08; }
+  .tt-page-heading p { font-size: 13px; }
+  .tt-page-header .tt-primary-link { min-height: 44px; padding: 9px 14px; font-size: 13px; }
+  .tt-main-scroll { scroll-padding-top: 70px; }
+  .tt-main-scroll > .tt-content { padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .tt-page-content, .tt-page-content > *, .tt-content form, .tt-content label { min-width: 0; }
+  .tt-page-content { overflow-wrap: anywhere; }
+  .tt-content :is(input:not([type=checkbox], [type=radio]), textarea, select, [data-slot=select-trigger]),
+  body:has(.tt-admin-stage) [data-slot=dialog-content] :is(input:not([type=checkbox], [type=radio]), textarea, select, [data-slot=select-trigger]) { font-size: 16px; }
+  .tt-content :is(input:not([type=checkbox], [type=radio]), select),
+  body:has(.tt-admin-stage) [data-slot=dialog-content] :is(input:not([type=checkbox], [type=radio]), textarea, select) { min-width: 0; max-width: 100%; }
+  .tt-content :is([data-slot=button], [data-slot=select-trigger]), .tt-tabs > :is(a, button),
+  body:has(.tt-admin-stage) [data-slot=dialog-content] :is([data-slot=button], [data-slot=select-trigger]) { min-height: 44px; }
+  .tt-content [data-slot=button][data-size^=icon],
+  body:has(.tt-admin-stage) [data-slot=dialog-content] [data-slot=button][data-size^=icon] { min-width: 44px; }
+  body:has(.tt-admin-stage) [data-slot=dialog-close] { min-width: 44px; min-height: 44px; }
+  .tt-content .tt-filter-bar { padding: 10px; }
+  .tt-content .tt-filter-bar > .relative { flex-basis: 100%; min-width: 0; }
+  .tt-content .tt-filter-bar [data-slot=select-trigger] { flex: 1 1 120px; min-width: 0; }
+  .tt-tabs > :is(a, button) { display: inline-flex; align-items: center; justify-content: center; padding: 8px 11px; }
+  .tt-content .tt-page-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .tt-content .tt-page-buttons > :is(.tt-page-number:not([aria-current=page]), .tt-page-ellipsis) { display: none; }
+
+  .tt-report-item { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 5px 10px; align-items: start; padding: 12px; }
+  .tt-report-item .tt-report-thumbnail { grid-row: span 2; width: 62px; height: 62px; }
+  .tt-report-item > .tt-status { grid-row: 2; grid-column: 2 / -1; justify-self: start; white-space: normal; }
+  .tt-report-item > svg:last-child { align-self: center; }
+  .tt-report-item-copy strong { font-size: 14px; }
+  .tt-report-dialog .tt-report-review { padding: 15px; }
+  .tt-report-dialog .tt-report-workspace { padding: 12px; }
+  .tt-resource-image { width: 64px; }
+  .tt-resource-copy { min-width: 0; }
+
+  .tt-calendar-toolbar { padding: 13px 8px; }
+  .tt-calendar-toolbar > div:first-child { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 2px; }
+  .tt-calendar-toolbar h2 { min-width: 0; text-align: center; text-wrap: balance; font-size: 14px; }
+  .tt-calendar-toolbar .tt-tabs { width: 100%; }
+  .tt-calendar-toolbar .tt-tabs > button { flex: 1; }
+  .tt-calendar-workspace :is(.tt-week-grid, .tt-month-grid) {
+    min-width: 0;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    padding: 0 6px 12px;
+  }
+  .tt-calendar-workspace :is(.tt-week-day, .tt-month-grid > .tt-month-day) { min-height: 0; padding: 0; border: 0; }
+  .tt-week-event, .tt-month-grid .tt-week-date > span:first-child { display: none; }
+  .tt-month-heading { padding: 5px 0; }
+  .tt-week-date {
+    position: relative;
+    justify-content: center;
+    min-height: 48px;
+    flex-direction: column;
+    gap: 0;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: 4px 0 12px;
+    font-size: 10px;
+  }
+  .tt-week-date strong { font-size: 17px; line-height: 1.2; }
+  .tt-week-date[aria-pressed=true] { border: 1px solid #719467; background: #dbe9d0; }
+  .tt-day-count { position: absolute; inset-inline: 0; bottom: 3px; display: block; color: #3d6947; font-size: 9px; font-weight: 650; line-height: 1; }
+  .tt-schedule-details { padding: 13px 9px; }
+  .tt-collection-steps li { flex-direction: column; gap: 6px; padding: 9px 4px; text-align: center; }
+
+  .tt-record-table, .tt-record-table tbody { display: block; min-width: 0; width: 100%; }
+  .tt-record-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tt-record-table tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 10px;
+    padding: 12px;
+    border: 1px solid #78976b45;
+    border-radius: 12px;
+    background: #f5f8ee;
+  }
+  .tt-record-table tbody > tr > td { display: block; min-width: 0; max-width: none; padding: 0; text-align: left; overflow-wrap: anywhere; white-space: normal; }
+  .tt-record-table tbody > tr > :is([data-mobile-cell], [colspan]) { grid-column: 1 / -1; }
+  .tt-record-table [data-mobile-cell=title] { grid-row: 1; padding-bottom: 8px; border-bottom: 1px solid var(--tt-line); font-size: 14px; }
+  .tt-record-table [data-mobile-cell=actions] { padding-top: 8px; border-top: 1px solid var(--tt-line); }
+  .tt-record-table [data-mobile-cell=actions] > .flex { flex-wrap: wrap; justify-content: flex-start; }
+  .tt-record-label { display: block; margin-bottom: 3px; color: #476752; font-size: 11px; font-weight: 600; }
+  .tt-record-table [data-mobile-cell=actions] [data-slot=button] { max-width: 100%; }
+}

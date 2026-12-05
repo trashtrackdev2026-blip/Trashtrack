@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { collection } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { subscribeWithDeadline } from "@/lib/live-data";
+import { SheetTrigger } from "@/components/ui/sheet";
 
 type PageInfo = { title: string; subtitle: string; section: string; action?: { href: string; label: string } };
 const pages: Record<string, PageInfo> = {
@@ -33,7 +34,7 @@ const creationPages: Record<string, PageInfo> = {
   "/education/create": { section: "Learning Management", title: "Add a learning resource", subtitle: "Share something useful with your community." },
 };
 
-export function Header({ toggleSidebar }: { toggleSidebar: () => void }) {
+export function Header({ collapsed, toggleSidebar }: { collapsed: boolean; toggleSidebar: () => void }) {
   const { user, name, role } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
@@ -48,12 +49,11 @@ export function Header({ toggleSidebar }: { toggleSidebar: () => void }) {
   const displayName = name || user?.email?.split("@")[0] || "MENRO Admin";
   const date = new Intl.DateTimeFormat("en-PH", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Manila" }).format(new Date());
   return <header className={`tt-page-header${pathname === "/" ? " tt-page-header-home" : ""}`}>
-    <picture className="tt-header-photo">
-      <source type="image/webp" srcSet="/images/balete-lakeside-1280.webp 1280w, /images/balete-lakeside-1920.webp 1920w, /images/balete-lakeside-hd.webp 2500w" sizes="100vw" />
-      <Image src="/images/balete-lakeside-hd.webp" alt="" fill unoptimized loading="eager" fetchPriority="high" className="tt-header-image" />
-    </picture>
     <div className="tt-topbar">
-      <div className="tt-topbar-start"><button type="button" onClick={toggleSidebar} className="tt-icon-control" aria-label="Toggle navigation"><Menu aria-hidden="true" /></button>
+      <div className="tt-topbar-start">
+        <button type="button" onClick={toggleSidebar} className="tt-icon-control tt-desktop-menu" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}><Menu aria-hidden="true" /></button>
+        <SheetTrigger className="tt-icon-control tt-phone-menu" aria-label="Open navigation"><Menu aria-hidden="true" /></SheetTrigger>
+        <span className="tt-phone-section"><strong>TrashTrack</strong><span>{page.section}</span></span>
         <nav className="tt-breadcrumb" aria-label="Breadcrumb"><Link href={role === "Semi-Admin" ? "/reports" : "/"}>Workspace</Link><ChevronRight aria-hidden="true" /><span aria-current="page">{page.section}</span></nav>
       </div>
       <div className="tt-topbar-actions"><time suppressHydrationWarning>{date}</time>
@@ -66,8 +66,15 @@ export function Header({ toggleSidebar }: { toggleSidebar: () => void }) {
         </DropdownMenu>
       </div>
     </div>
-    <div className="tt-page-heading"><div><h1 id="workspace-heading">{page.title}</h1><p>{page.subtitle}</p></div>
-      {pathname !== "/" && page.action && role === "Admin" && <Link href={page.action.href} className="tt-primary-link"><Plus aria-hidden="true" />{page.action.label}</Link>}
+    <div className="tt-page-hero">
+      <picture className="tt-header-photo">
+        <source media="(max-width: 767px)" srcSet="/images/balete-lakeside.webp" />
+        <source type="image/webp" srcSet="/images/balete-lakeside-1280.webp 1280w, /images/balete-lakeside-1920.webp 1920w, /images/balete-lakeside-hd.webp 2500w" sizes="100vw" />
+        <Image src="/images/balete-lakeside-hd.webp" alt="" fill unoptimized loading="eager" fetchPriority="high" className="tt-header-image" />
+      </picture>
+      <div className="tt-page-heading"><div><h1 id="workspace-heading">{page.title}</h1><p>{page.subtitle}</p></div>
+        {pathname !== "/" && page.action && role === "Admin" && <Link href={page.action.href} className="tt-primary-link"><Plus aria-hidden="true" />{page.action.label}</Link>}
+      </div>
     </div>
   </header>;
 }

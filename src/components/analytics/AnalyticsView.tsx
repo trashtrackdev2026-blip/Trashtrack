@@ -14,6 +14,7 @@ import { REPORT_CATEGORIES, reportCategory } from "@/lib/report-categories";
 import { normalizeReportStatus } from "@/lib/report-workflow";
 import { assignReportBarangay, BALETE_BARANGAYS, loadBaleteBoundaries, type BarangayName } from "@/lib/barangay-geofence";
 import { Button } from "@/components/ui/button";
+import { RecordCell } from "@/components/ui/record-cell";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { DataState } from "@/components/ui/data-state";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -22,6 +23,7 @@ import type { AnalyticsPdfSection } from "@/lib/analytics-pdf";
 import type { AnalyticsPdfExport } from "@/components/analytics/AnalyticsPdfDialog";
 import type { AnalyticsInterpretation } from "@/lib/analytics-pdf-model";
 import { ReportInsights } from "@/components/analytics/ReportInsights";
+import { useDashboardDesktop } from "@/hooks/use-dashboard-desktop";
 
 const MapComponent = dynamic(() => import("@/components/ui/Map"), { ssr:false, loading:() => <p className="p-4">Loading map…</p> });
 const Charts = dynamic(() => import("@/components/analytics/AnalyticsCharts"), { ssr:false });
@@ -47,6 +49,7 @@ export default function AnalyticsView() {
 
   const [recordPage,setRecordPage]=useState(1);
   const [expanded, setExpanded] = useState(false);
+  const desktop = useDashboardDesktop();
   const [pdfExport, setPdfExport] = useState<AnalyticsPdfExport | null>(null);
   const [interpretation, setInterpretation] = useState<(AnalyticsInterpretation & {period: string}) | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -192,9 +195,12 @@ export default function AnalyticsView() {
     <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950" role="note">{CALAWIT_SERVICE_NOTE}</p>
     <div className="grid gap-5 xl:grid-cols-2">
       <section className="tt-surface min-w-0 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 border-b p-5"><h2>GIS Waste Monitoring</h2><Button variant="ghost" size="icon" aria-label="Expand GIS map" onClick={() => setExpanded(true)}><Maximize2 /></Button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5">
+          <h2>GIS Waste Monitoring</h2>
+          <Button variant={desktop ? "ghost" : "outline"} size={desktop ? "icon" : "default"} aria-label={desktop ? "Expand GIS map" : undefined} onClick={() => setExpanded(true)}><Maximize2 />{!desktop && "Open GIS map"}</Button>
+        </div>
         <div className="flex flex-wrap gap-2 p-4"><select aria-label="Filter by barangay" value={selectedBarangay} onChange={e => setSelectedBarangay(e.target.value as BarangayName | "all-barangays")} className={selectClass}><option value="all-barangays">All barangays</option>{BALETE_BARANGAYS.map(name => <option key={name}>{name}</option>)}</select><select aria-label="Report type" value={selectedType} onChange={e => setSelectedType(e.target.value)} className={selectClass}><option value="all-types">All types</option>{REPORT_CATEGORIES.map(type => <option key={type}>{type}</option>)}</select><select aria-label="Date range" value={selectedPeriod} onChange={e => setSelectedPeriod(e.target.value)} className={selectClass}><option value="all-dates">All dates</option>{[7,30,90].map(days => <option key={days} value={days}>Last {days} days</option>)}</select></div>
-        <div className="relative isolate h-[350px]"><MapComponent barangayStats={mapStats} selectedBarangay={selectedBarangay} /></div>
+        {desktop && <div className="relative isolate h-[350px]"><MapComponent barangayStats={mapStats} selectedBarangay={selectedBarangay} /></div>}
         <p className="p-4 text-xs text-muted-foreground">Map colors use unresolved reports: low 0–9, moderate 10–29, high 30+. {gisLoading ? "Loading geographic counts…" : gisNotice}</p>
       </section>
       <div className="min-w-0 space-y-3"><ReportTrendChart trendData={trendData} counts={stats} /><Button variant="outline" disabled={pdfDisabled} onClick={() => void exportPdf(1)}><Download />Download trend PDF</Button></div>
@@ -204,9 +210,25 @@ export default function AnalyticsView() {
       totalReports={stats.totalReports} categories={categoryData} months={trendData} onInterpretation={value => setInterpretation({...value,period:reportPeriod})} />}
     {!loading && !dataError && <Charts categoryData={categoryData} eventData={eventData} stats={stats} />}
     <section className="tt-surface p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2>Collection analytics</h2><p className="mt-1 text-xs text-muted-foreground">{summary.totalCollections} saved schedules · {periodLabel} · current saved outcomes</p></div><Button variant="outline" disabled={pdfDisabled} onClick={() => void exportPdf(4)}><Download />Download collection PDF</Button></div><div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{collectionData.map(item => <div key={item.name} className="rounded-xl border p-4"><span className="text-xs text-muted-foreground">{item.name}</span><strong className="mt-1 block text-2xl">{metric(item.value)}</strong><div className="mt-3 h-2 overflow-hidden rounded bg-muted"><div className="h-full bg-green-700" style={{width:(summary.totalCollections ? item.value / summary.totalCollections * 100 : 0) + "%"}} /></div></div>)}</div>{summary.historicalCollections>0 && <p className="mt-4 text-xs text-muted-foreground">{summary.historicalCollections} historical schedules use retired or unrecognized statuses and are excluded from these four outcome counts.</p>}</section>
-    <section className="tt-surface overflow-hidden" aria-label="Report records for selected period"><div className="flex flex-wrap items-center justify-between gap-3 border-b p-5"><div><h2>Report records · {periodLabel}</h2><p className="mt-1 text-xs text-muted-foreground">{recordRows.length} submissions. The printable PDF includes every record in this period.</p></div><Button variant="outline" disabled={pdfDisabled} onClick={()=>void exportPdf(7,true)}><Printer/>Print report records</Button></div><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Submitted (PH)","Reference","Barangay","Concern","Current status"].map(label=><th key={label} className="p-4">{label}</th>)}</tr></thead><tbody>{recordRows.slice((safeRecordPage-1)*20,safeRecordPage*20).map(row=><tr key={row.reference} className="border-t"><td className="p-4">{row.date}</td><td className="max-w-48 break-all p-4">{row.reference}</td><td className="p-4">{row.barangay}</td><td className="p-4">{row.type}</td><td className="p-4">{row.status}</td></tr>)}{!loading && !recordRows.length && <tr><td colSpan={5} className="tt-empty">No report submissions for this period.</td></tr>}</tbody></table></div><div className="flex items-center justify-between gap-3 border-t p-4"><Button variant="outline" disabled={safeRecordPage===1} onClick={()=>setRecordPage(safeRecordPage-1)}>Previous</Button><span className="text-sm">Page {safeRecordPage} of {Math.max(1,Math.ceil(recordRows.length/20))}</span><Button variant="outline" disabled={safeRecordPage*20>=recordRows.length} onClick={()=>setRecordPage(safeRecordPage+1)}>Next</Button></div></section>
+    <section className="tt-surface overflow-hidden" aria-label="Report records for selected period">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5"><div><h2>Report records · {periodLabel}</h2><p className="mt-1 text-xs text-muted-foreground">{recordRows.length} submissions. The printable PDF includes every record in this period.</p></div><Button variant="outline" disabled={pdfDisabled} onClick={() => exportPdf(7, true)}><Printer />Print report records</Button></div>
+      <div className="overflow-x-auto"><table role="table" className="tt-record-table w-full text-left text-sm">
+        <thead><tr>{["Submitted (PH)", "Reference", "Barangay", "Concern", "Current status"].map(label => <th scope="col" key={label} className="p-4">{label}</th>)}</tr></thead>
+        <tbody role="rowgroup">
+          {recordRows.slice((safeRecordPage - 1) * 20, safeRecordPage * 20).map(row => <tr role="row" key={row.reference} className="border-t">
+            <RecordCell label="Submitted (PH)" className="p-4">{row.date}</RecordCell>
+            <RecordCell mobile="title" label="Reference" className="max-w-48 break-all p-4">{row.reference}</RecordCell>
+            <RecordCell label="Barangay" className="p-4">{row.barangay}</RecordCell>
+            <RecordCell label="Concern" className="p-4">{row.type}</RecordCell>
+            <RecordCell label="Current status" className="p-4">{row.status}</RecordCell>
+          </tr>)}
+          {!loading && !recordRows.length && <tr role="row"><RecordCell colSpan={5} className="tt-empty">No report submissions for this period.</RecordCell></tr>}
+        </tbody>
+      </table></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4"><Button variant="outline" disabled={safeRecordPage === 1} onClick={() => setRecordPage(safeRecordPage - 1)}>Previous</Button><span className="text-sm">Page {safeRecordPage} of {Math.max(1, Math.ceil(recordRows.length / 20))}</span><Button variant="outline" disabled={safeRecordPage * 20 >= recordRows.length} onClick={() => setRecordPage(safeRecordPage + 1)}>Next</Button></div>
+    </section>
     <p className="text-sm text-muted-foreground">{stats.totalResources} educational resources available. {summary.undatedReports > 0 && summary.undatedReports + " reports without a valid date are excluded from the monthly trend."}</p>
     {pdfExport && <AnalyticsPdfDialog report={pdfExport} onClose={() => setPdfExport(null)} />}
-    <Dialog open={expanded} onOpenChange={setExpanded}><DialogContent className="sm:max-w-[calc(100vw-4rem)]"><DialogTitle>GIS Waste Monitoring Map</DialogTitle><DialogDescription>Uses the selected report type and date range. Colors show unresolved waste concerns.</DialogDescription><div className="relative isolate h-[65dvh]"><MapComponent barangayStats={mapStats} selectedBarangay={selectedBarangay} /></div></DialogContent></Dialog>
+    <Dialog open={expanded} onOpenChange={setExpanded}><DialogContent className="sm:max-w-[calc(100vw-4rem)]"><DialogTitle className="pr-10">GIS Waste Monitoring Map</DialogTitle><DialogDescription>Uses the selected report type and date range. Colors show unresolved waste concerns.</DialogDescription><div className="relative isolate h-[65dvh]"><MapComponent barangayStats={mapStats} selectedBarangay={selectedBarangay} /></div></DialogContent></Dialog>
   </div>;
 }

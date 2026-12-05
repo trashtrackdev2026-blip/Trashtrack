@@ -5,6 +5,7 @@ import { DeleteConfirmation } from "@/components/ui/DeleteConfirmation";
 import { EditCollectionDialog } from "@/components/schedules/EditCollectionDialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { RecordCell } from "@/components/ui/record-cell";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -116,13 +117,31 @@ export default function SchedulesPage() {
       {view === "calendar" && <><div className="tt-calendar-toolbar"><div><Button variant="ghost" size="icon" aria-label={`Previous ${period}`} onClick={() => movePeriod(-1)}><ChevronLeft /></Button><h2>{period === "week" ? `${format(firstDay, "d MMM")} – ${format(lastDay, "d MMM yyyy")}` : format(currentDate, "MMMM yyyy")}</h2><Button variant="ghost" size="icon" aria-label={`Next ${period}`} onClick={() => movePeriod(1)}><ChevronRight /></Button><Button variant="secondary" onClick={() => { const today = new Date();setCurrentDate(today);setSelectedDate(today);setCurrentPage(1); }}>Today</Button></div><div className="tt-tabs mb-0 border-0 p-0" aria-label="Calendar period"><button type="button" aria-pressed={period === "week"} onClick={() => setPeriod("week")}>Week</button><button type="button" aria-pressed={period === "month"} onClick={() => setPeriod("month")}>Month</button></div></div>
       <div ref={calendarRef} className="tt-week-scroll" role="region" aria-label="Collection calendar"><div className={period === "week" ? "tt-week-grid" : "tt-month-grid"}>
         {period === "month" && weekdays.map(day => <div key={day} className="tt-month-heading">{day.slice(0, 3)}</div>)}
-        {days.map(day => <div key={day.toISOString()} className={period === "week" ? "tt-week-day" : `tt-month-day${isSameMonth(day, currentDate) ? "" : " is-muted"}`}><button type="button" className="tt-week-date" aria-label={format(day, "EEEE, d MMMM yyyy")} aria-pressed={isSameDay(day, selectedDate)} onClick={() => { setSelectedDate(day);setCurrentPage(1); }}><span>{format(day, "EEE")}</span><strong>{format(day, "d")}</strong></button>
-          {filtered.filter(schedule => occurs(schedule, day)).map(schedule => <button type="button" key={schedule.id} className="tt-week-event" onClick={() => { setSelectedDate(day);openSchedule(schedule); }}><strong>{collectionTimeLabel(schedule.time)}</strong>{schedule.barangay}<small>{schedule.status}{schedule.truckName ? ` · ${schedule.truckName}` : ""}{schedule.description || schedule.notes ? ` · ${(schedule.description || schedule.notes || "").slice(0, 65)}` : ""}</small></button>)}
-        </div>)}
+        {days.map(day => {
+          const daySchedules = filtered.filter(schedule => occurs(schedule, day));
+          const count = daySchedules.length;
+          const label = `${format(day, "EEEE, d MMMM yyyy")}, ${count} ${count === 1 ? "collection" : "collections"}`;
+          return <div key={day.toISOString()} className={period === "week" ? "tt-week-day" : `tt-month-day${isSameMonth(day, currentDate) ? "" : " is-muted"}`}>
+            <button type="button" className="tt-week-date" aria-label={label} aria-pressed={isSameDay(day, selectedDate)} onClick={() => { setSelectedDate(day); setCurrentPage(1); }}>
+              <span>{format(day, "EEE")}</span><strong>{format(day, "d")}</strong>
+              {count > 0 && <span className="tt-day-count" aria-hidden="true">{count}</span>}
+            </button>
+            {daySchedules.map(schedule => <button type="button" key={schedule.id} className="tt-week-event" onClick={() => { setSelectedDate(day);openSchedule(schedule); }}><strong>{collectionTimeLabel(schedule.time)}</strong>{schedule.barangay}<small>{schedule.status}{schedule.truckName ? ` · ${schedule.truckName}` : ""}{schedule.description || schedule.notes ? ` · ${(schedule.description || schedule.notes || "").slice(0, 65)}` : ""}</small></button>)}
+          </div>;
+        })}
       </div></div></>}
       <div className={view === "calendar" ? "tt-schedule-details" : "p-5"}><div className="tt-section-heading"><h2>{view === "calendar" ? format(selectedDate, "EEEE, d MMMM") : "Schedule list"}</h2><span className="text-[11px] text-muted-foreground">Collection times follow the posted schedule.</span></div>
-        <div className="tt-table-scroll"><table className="w-full min-w-[570px] text-left"><thead><tr className="border-b"><th className="py-3 pr-4">Time</th><th className="py-3 pr-4">Barangay</th><th className="py-3 pr-4">Date / day</th><th className="py-3 pr-4">Status</th><th className="py-3 text-right">Actions</th></tr></thead><tbody>
-          {listSchedules.slice((page - 1) * itemsPerPage, page * itemsPerPage).map(schedule => <tr key={schedule.id} className="border-b last:border-0"><td className="py-4 pr-4 font-medium">{collectionTimeLabel(schedule.time)}</td><td className="py-4 pr-4">{schedule.barangay}{schedule.truckName && <p className="text-xs font-semibold">{schedule.truckName}</p>}<p className="max-w-64 whitespace-pre-wrap break-words text-[11px] text-muted-foreground">{schedule.description?.trim() || schedule.notes?.trim()}</p></td><td className="py-4 pr-4">{schedule.date || schedule.day}</td><td className="py-4 pr-4"><span className="tt-status">{schedule.status}</span></td><td className="py-4"><div className="flex justify-end gap-2"><Button variant="ghost" size="icon" aria-label={`View ${schedule.barangay} schedule`} onClick={() => openSchedule(schedule)}><Eye /></Button><Button variant="ghost" size="icon" disabled={deleting !== null || schedule.status === "Completed"} aria-label={`Delete ${schedule.barangay} schedule`} onClick={() => confirmDelete(schedule)}><Trash2 className="text-red-700" /></Button></div></td></tr>)}
+        <div className="tt-table-scroll"><table role="table" className="tt-record-table w-full min-w-[570px] text-left"><thead><tr className="border-b"><th scope="col" className="py-3 pr-4">Time</th><th scope="col" className="py-3 pr-4">Barangay</th><th scope="col" className="py-3 pr-4">Date / day</th><th scope="col" className="py-3 pr-4">Status</th><th scope="col" className="py-3 text-right">Actions</th></tr></thead><tbody role="rowgroup">
+          {listSchedules.slice((page - 1) * itemsPerPage, page * itemsPerPage).map(schedule => <tr role="row" key={schedule.id} className="border-b last:border-0">
+            <RecordCell label="Time" className="py-4 pr-4 font-medium">{collectionTimeLabel(schedule.time)}</RecordCell>
+            <RecordCell mobile="title" className="py-4 pr-4">{schedule.barangay}{schedule.truckName && <p className="text-xs font-semibold">{schedule.truckName}</p>}<p className="max-w-64 whitespace-pre-wrap break-words text-[11px] text-muted-foreground">{schedule.description?.trim() || schedule.notes?.trim()}</p></RecordCell>
+            <RecordCell label="Date / day" className="py-4 pr-4">{schedule.date || schedule.day}</RecordCell>
+            <RecordCell label="Status" className="py-4 pr-4"><span className="tt-status">{schedule.status}</span></RecordCell>
+            <RecordCell mobile="actions" className="py-4"><div className="flex justify-end gap-2">
+              <Button variant="ghost" className="md:size-9 md:px-0" aria-label={`View ${schedule.barangay} schedule`} onClick={() => openSchedule(schedule)}><Eye /><span className="md:hidden">View details</span></Button>
+              <Button variant="ghost" size="icon" disabled={deleting !== null || schedule.status === "Completed"} aria-label={`Delete ${schedule.barangay} schedule`} onClick={() => confirmDelete(schedule)}><Trash2 className="text-red-700" /></Button>
+            </div></RecordCell>
+          </tr>)}
         </tbody></table></div>
         {!loading && !listSchedules.length && <p className="tt-empty">{view === "calendar" ? "No collections match this date and your filters." : "No schedules match your filters."}</p>}
       </div>

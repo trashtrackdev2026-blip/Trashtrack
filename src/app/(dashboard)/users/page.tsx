@@ -1,6 +1,7 @@
 "use client";
 
 import { Users, Search, User, Eye, Shield, ChevronLeft, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { RecordCell } from "@/components/ui/record-cell";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { KpiCard } from "@/components/ui/kpi-card";
@@ -230,7 +231,27 @@ export default function UsersPage() {
 
           {/* Table */}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left"><thead><tr className="border-b"><th className="px-5 py-4">Name</th><th className="px-3 py-4">Barangay</th><th className="px-3 py-4">Role</th><th className="px-3 py-4">Status</th><th className="px-3 py-4">Joined</th><th className="px-4 py-4 text-right">Actions</th></tr></thead><tbody>{filteredUsers.slice((currentPage - 1) * itemsPerPage,currentPage * itemsPerPage).map(user=><tr key={user.id} className="border-b last:border-0"><td className="px-5 py-4"><button type="button" onClick={()=>setSelectedUser(user)} className="flex items-center gap-3 text-left"><span className="tt-avatar" aria-hidden="true">{user.name.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase()}</span><span><strong className="block text-xs font-semibold">{user.name}</strong><small className="mt-1 block text-[10px] text-muted-foreground">{user.email}</small>{user.phone && <small className="mt-1 block text-xs text-muted-foreground">{user.phone}</small>}</span></button></td><td className="px-3 py-4 text-xs">{user.barangay || (user.role.toLowerCase()==="admin"?"All barangays":"Unassigned")}</td><td className="px-3 py-4 text-xs">{user.role}</td><td className="px-3 py-4"><span className="tt-status">{user.status}</span></td><td className="px-3 py-4 text-[11px] text-muted-foreground">{user.date ?? (joinDatesLoading ? "Loading…" : "Date unavailable")}</td><td className="px-4 py-4 text-right"><Button variant="ghost" size="icon" aria-label={"View "+user.name} onClick={()=>setSelectedUser(user)}><Eye /></Button></td></tr>)}{!filteredUsers.length&&<tr><td colSpan={6} className="tt-empty">No users match your filters.</td></tr>}</tbody></table>
+            <table role="table" className="tt-record-table w-full min-w-[640px] text-left">
+              <thead><tr className="border-b">{["Name", "Barangay", "Role", "Status", "Joined", "Actions"].map(label => <th scope="col" key={label} className={label === "Actions" ? "px-4 py-4 text-right" : "px-3 py-4"}>{label}</th>)}</tr></thead>
+              <tbody role="rowgroup">
+                {filteredUsers.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map(user => (
+                  <tr role="row" key={user.id} className="border-b last:border-0">
+                    <RecordCell mobile="title" className="px-5 py-4">
+                      <button type="button" onClick={() => setSelectedUser(user)} className="flex min-h-11 max-w-full items-center gap-3 text-left sm:min-h-0">
+                        <span className="tt-avatar" aria-hidden="true">{user.name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase()}</span>
+                        <span className="min-w-0"><strong className="block text-sm font-semibold sm:text-xs">{user.name}</strong><small className="mt-1 block text-xs text-muted-foreground sm:text-[10px]">{user.email}</small>{user.phone && <small className="mt-1 block text-xs text-muted-foreground">{user.phone}</small>}</span>
+                      </button>
+                    </RecordCell>
+                    <RecordCell label="Barangay" className="px-3 py-4 text-xs">{user.barangay || (user.role.toLowerCase() === "admin" ? "All barangays" : "Unassigned")}</RecordCell>
+                    <RecordCell label="Role" className="px-3 py-4 text-xs">{user.role}</RecordCell>
+                    <RecordCell label="Status" className="px-3 py-4"><span className="tt-status">{user.status}</span></RecordCell>
+                    <RecordCell label="Joined" className="px-3 py-4 text-[11px] text-muted-foreground">{user.date ?? (joinDatesLoading ? "Loading…" : "Date unavailable")}</RecordCell>
+                    <RecordCell mobile="actions" className="px-4 py-4 text-right"><Button variant="ghost" className="md:size-9 md:px-0" aria-label={`View ${user.name}`} onClick={() => setSelectedUser(user)}><Eye /><span className="md:hidden">View profile</span></Button></RecordCell>
+                  </tr>
+                ))}
+                {!filteredUsers.length && <tr role="row"><RecordCell colSpan={6} className="tt-empty">No users match your filters.</RecordCell></tr>}
+              </tbody>
+            </table>
           </div>
 
           {/* Pagination */}
@@ -243,10 +264,11 @@ export default function UsersPage() {
               <div className="py-4 px-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between bg-white gap-4">
                 <span className="text-xs text-slate-500 font-medium">Showing {startItem} to {endItem} of {filteredUsers.length} users</span>
 
-                <div className="flex items-center gap-1">
+                <div className="tt-page-buttons flex items-center gap-1">
                   <Button 
                     variant="outline" 
                     size="icon" 
+                    aria-label="Previous user page"
                     className="w-8 h-8 rounded-lg border-slate-200 text-slate-500 disabled:opacity-50" 
                     disabled={currentPage === 1}
                     onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
@@ -266,7 +288,8 @@ export default function UsersPage() {
                         key={pageNum}
                         variant="outline" 
                         size="sm" 
-                        className={`w-8 h-8 rounded-lg border-slate-200 ${currentPage === pageNum ? 'bg-[#2E7D32] text-white border-[#2E7D32]' : 'text-slate-600 hover:bg-slate-50'}`}
+                        aria-current={currentPage === pageNum ? "page" : undefined}
+                        className={`tt-page-number w-8 h-8 rounded-lg border-slate-200 ${currentPage === pageNum ? 'bg-[#2E7D32] text-white border-[#2E7D32]' : 'text-slate-600 hover:bg-slate-50'}`}
                         onClick={() => setCurrentPage(pageNum)}
                       >
                         {pageNum}
@@ -276,11 +299,11 @@ export default function UsersPage() {
 
                   {totalPages > 5 && currentPage < totalPages - 2 && (
                     <>
-                      <span className="px-1 text-slate-400">...</span>
+                      <span className="tt-page-ellipsis px-1 text-slate-400">...</span>
                       <Button 
                         variant="outline" 
                         size="sm" 
-                        className="w-8 h-8 rounded-lg border-slate-200 text-slate-600 hover:bg-slate-50"
+                        className="tt-page-number w-8 h-8 rounded-lg border-slate-200 text-slate-600 hover:bg-slate-50"
                         onClick={() => setCurrentPage(totalPages)}
                       >
                         {totalPages}
@@ -291,6 +314,7 @@ export default function UsersPage() {
                   <Button 
                     variant="outline" 
                     size="icon" 
+                    aria-label="Next user page"
                     className="w-8 h-8 rounded-lg border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50"
                     disabled={currentPage === totalPages}
                     onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
