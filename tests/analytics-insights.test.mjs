@@ -72,6 +72,7 @@ test("MENRO analytics sends only scoped counts to Gemini", async () => {
     assert.deepEqual(context.months.map(month => month.reports), [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert.equal(context.categories.find(category => category.name === "Missed Collection").reports, 0);
     assert.equal(evidence.totalReports, context.totalReports);
+    assert.deepEqual(evidence.counts, { pendingReports: 1, resolvedReports: 1, rejectedReports: 0 });
     assert.deepEqual(evidence.categories.map(({ name, value }) => ({ name, reports: value })), context.categories);
     assert.deepEqual(evidence.months.map(({ name, value }) => ({ name, reports: value })),
       context.months.map(({ name, reports }) => ({ name, reports })));

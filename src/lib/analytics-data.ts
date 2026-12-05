@@ -8,6 +8,7 @@ type RecordData = Record<string, unknown>;
 export type AnalyticsPoint = { name: string; value: number };
 export type ReportInsightEvidence = {
   totalReports: number;
+  counts?: { pendingReports: number; resolvedReports: number; rejectedReports: number };
   categories: (AnalyticsPoint & { color: string })[];
   months: AnalyticsPoint[];
 };

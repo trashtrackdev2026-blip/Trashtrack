@@ -7,24 +7,23 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { staffRequest } from "@/lib/staff-client";
 import type { AnalyticsPoint, ReportInsightEvidence } from "@/lib/analytics-data";
+import type { AnalyticsInterpretation } from "@/lib/analytics-pdf-model";
 
 const ReportInsightCharts = dynamic(() => import("./ReportInsightCharts"), {
   ssr: false,
   loading: () => <p className="py-6 text-sm text-muted-foreground" role="status">Loading charts…</p>,
 });
-type Interpretation = { text: string; evidence: ReportInsightEvidence };
-
 function highest(points: AnalyticsPoint[]) {
   const max = Math.max(0, ...points.map(point => point.value));
   return { names: max ? points.filter(point => point.value === max).map(point => point.name) : [], max };
 }
 
-export function ReportInsights({ period, periodLabel, totalReports, categories, months }: ReportInsightEvidence & {
-  period: string; periodLabel: string;
+export function ReportInsights({ period, periodLabel, totalReports, categories, months, onInterpretation }: ReportInsightEvidence & {
+  period: string; periodLabel: string; onInterpretation?: (value: AnalyticsInterpretation) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<Interpretation | null>(null);
+  const [result, setResult] = useState<AnalyticsInterpretation | null>(null);
   const [error, setError] = useState("");
   const top = highest(categories);
   const peak = highest(months);
@@ -34,8 +33,9 @@ export function ReportInsights({ period, periodLabel, totalReports, categories, 
     setBusy(true);
     setError("");
     try {
-      const interpretation = await staffRequest<Interpretation>("/api/analytics/insights", { period });
+      const interpretation = await staffRequest<AnalyticsInterpretation>("/api/analytics/insights", { period });
       setResult(interpretation);
+      onInterpretation?.(interpretation);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "AI interpretation could not be loaded.");
     } finally { setBusy(false); }

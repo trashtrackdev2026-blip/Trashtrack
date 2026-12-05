@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import type { BarangayStat } from "@/components/ui/Map";
 import type { AnalyticsPdfSection } from "@/lib/analytics-pdf";
 import type { AnalyticsPdfExport } from "@/components/analytics/AnalyticsPdfDialog";
+import type { AnalyticsInterpretation } from "@/lib/analytics-pdf-model";
 import { ReportInsights } from "@/components/analytics/ReportInsights";
 
 const MapComponent = dynamic(() => import("@/components/ui/Map"), { ssr:false, loading:() => <p className="p-4">Loading map…</p> });
@@ -47,6 +48,7 @@ export default function AnalyticsView() {
   const [recordPage,setRecordPage]=useState(1);
   const [expanded, setExpanded] = useState(false);
   const [pdfExport, setPdfExport] = useState<AnalyticsPdfExport | null>(null);
+  const [interpretation, setInterpretation] = useState<(AnalyticsInterpretation & {period: string}) | null>(null);
   const [now, setNow] = useState(() => new Date());
   const loading = Object.values(data).some(value => value === null);
   const dataError = Object.values(errors).filter(Boolean).join(" ") || null;
@@ -121,13 +123,13 @@ export default function AnalyticsView() {
   const tableRows = mapStats.filter(row => selectedBarangay === "all-barangays" || row.name === selectedBarangay);
   const tableTotal = tableRows.reduce((sum, row) => ({ total:sum.total + row.total,resolved:sum.resolved + row.resolved,pending:sum.pending + row.pending }), {total:0,resolved:0,pending:0});
   const sections: AnalyticsPdfSection[] = [
-    {title:"Report summary - " + periodLabel,rows:[{name:"Total reports",value:stats.totalReports},{name:"Resolved",value:stats.resolvedReports},{name:"Rejected",value:stats.rejectedReports},{name:"Pending (all active stages)",value:stats.pendingReports}]},
-    {title:reportPeriod ? "Report submissions - " + periodLabel : "Waste concern trend - last six months",rows:trendData},
-    {title:"Report categories (counts)",rows:categoryData}, {title:"Community events",rows:eventData},
-    {title:"Collection outcomes - " + periodLabel,rows:collectionData},
-    {title:"Barangay totals - " + selectedType + ", " + selectedPeriod,rows:tableRows.flatMap(row => [{name:row.name + ": total",value:row.total},{name:row.name + ": resolved",value:row.resolved},{name:row.name + ": pending",value:row.pending}])},
-    {title:"Recorded resolutions by office",rows:summary.resolutionData},
-    {title:"Report records - " + periodLabel,rows:[],records:recordRows},
+    {kind:"summary",title:"Report summary - " + periodLabel,rows:[{name:"Total reports",value:stats.totalReports},{name:"Resolved",value:stats.resolvedReports},{name:"Rejected",value:stats.rejectedReports},{name:"Pending (all active stages)",value:stats.pendingReports}]},
+    {kind:"trend",title:reportPeriod ? "Report submissions - " + periodLabel : "Waste concern trend - last six months",rows:trendData},
+    {kind:"categories",title:"Report categories (counts)",rows:categoryData}, {kind:"events",title:"Community events",rows:eventData},
+    {kind:"collections",title:"Collection outcomes - " + periodLabel,rows:collectionData},
+    {kind:"barangays",title:"Waste reports by barangay",barangays:tableRows.map(({name,total,resolved,pending})=>({name,total,resolved,pending})),rows:tableRows.flatMap(row => [{name:row.name + ": total",value:row.total},{name:row.name + ": resolved",value:row.resolved},{name:row.name + ": pending",value:row.pending}])},
+    {kind:"resolutions",title:"Recorded resolutions by office",rows:summary.resolutionData},
+    {kind:"records",title:"Report records - " + periodLabel,rows:[],records:recordRows},
   ];
   function exportPdf(section?: number,print=false) {
       const documentSections=section === undefined ? sections : [sections[section]];
@@ -142,7 +144,12 @@ export default function AnalyticsView() {
       setPdfExport({
         title: section === 1 ? "Waste concern trend" : section === 4 ? "Collection report" : section === 7 ? "Report records" : "Reports and analytics",
         filename: (section===1?"Waste-Concern-Trend":section===4?"Collection-Analytics":section===7?"Report-Records":"Analytics")+(reportPeriod?"-"+reportPeriod:"-All-Dates"),
-        periodLabel, sections: documentSections, notes, preferredAction: print ? "print" : "download",
+        period: reportPeriod, periodLabel, sections: documentSections, notes, preferredAction: print ? "print" : "download",
+        interpretation: interpretation || undefined,
+        insightEvidence: (section === undefined || section === 1) && stats.totalReports > 0 ? {
+          totalReports: stats.totalReports, categories: categoryData, months: trendData,
+          counts: { pendingReports: stats.pendingReports, resolvedReports: stats.resolvedReports, rejectedReports: stats.rejectedReports },
+        } : undefined,
       });
   }
   function exportCsv() {
@@ -194,7 +201,7 @@ export default function AnalyticsView() {
     </div>
     <section className="tt-surface overflow-hidden"><div className="border-b p-5"><h2>Waste Reports by Barangay</h2><p className="mt-1 text-xs text-muted-foreground">Uses the map filters above. Pending includes all unresolved stages.</p></div><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Barangay","Total Reports","Resolved","Pending"].map(label => <th key={label} className="p-4">{label}</th>)}</tr></thead><tbody>{tableRows.map(row => <tr key={row.name} className="border-t"><td className="p-4">{row.name}{row.name === "Calawit" && <small className="block text-muted-foreground">Relocated residents served in Makina</small>}</td><td className="p-4">{gisLoading ? "—" : row.total}</td><td className="p-4">{gisLoading ? "—" : row.resolved}</td><td className="p-4">{gisLoading ? "—" : row.pending}</td></tr>)}<tr className="border-t bg-muted/30 font-semibold"><td className="p-4">Total in this view</td><td className="p-4">{gisLoading ? "—" : tableTotal.total}</td><td className="p-4">{gisLoading ? "—" : tableTotal.resolved}</td><td className="p-4">{gisLoading ? "—" : tableTotal.pending}</td></tr></tbody></table></div></section>
     {!loading && !dataError && <ReportInsights key={JSON.stringify([reportPeriod, stats.totalReports, stats.resolvedReports, stats.rejectedReports, trendData, categoryData])} period={reportPeriod} periodLabel={periodLabel}
-      totalReports={stats.totalReports} categories={categoryData} months={trendData} />}
+      totalReports={stats.totalReports} categories={categoryData} months={trendData} onInterpretation={value => setInterpretation({...value,period:reportPeriod})} />}
     {!loading && !dataError && <Charts categoryData={categoryData} eventData={eventData} stats={stats} />}
     <section className="tt-surface p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2>Collection analytics</h2><p className="mt-1 text-xs text-muted-foreground">{summary.totalCollections} saved schedules · {periodLabel} · current saved outcomes</p></div><Button variant="outline" disabled={pdfDisabled} onClick={() => void exportPdf(4)}><Download />Download collection PDF</Button></div><div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{collectionData.map(item => <div key={item.name} className="rounded-xl border p-4"><span className="text-xs text-muted-foreground">{item.name}</span><strong className="mt-1 block text-2xl">{metric(item.value)}</strong><div className="mt-3 h-2 overflow-hidden rounded bg-muted"><div className="h-full bg-green-700" style={{width:(summary.totalCollections ? item.value / summary.totalCollections * 100 : 0) + "%"}} /></div></div>)}</div>{summary.historicalCollections>0 && <p className="mt-4 text-xs text-muted-foreground">{summary.historicalCollections} historical schedules use retired or unrecognized statuses and are excluded from these four outcome counts.</p>}</section>
     <section className="tt-surface overflow-hidden" aria-label="Report records for selected period"><div className="flex flex-wrap items-center justify-between gap-3 border-b p-5"><div><h2>Report records · {periodLabel}</h2><p className="mt-1 text-xs text-muted-foreground">{recordRows.length} submissions. The printable PDF includes every record in this period.</p></div><Button variant="outline" disabled={pdfDisabled} onClick={()=>void exportPdf(7,true)}><Printer/>Print report records</Button></div><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Submitted (PH)","Reference","Barangay","Concern","Current status"].map(label=><th key={label} className="p-4">{label}</th>)}</tr></thead><tbody>{recordRows.slice((safeRecordPage-1)*20,safeRecordPage*20).map(row=><tr key={row.reference} className="border-t"><td className="p-4">{row.date}</td><td className="max-w-48 break-all p-4">{row.reference}</td><td className="p-4">{row.barangay}</td><td className="p-4">{row.type}</td><td className="p-4">{row.status}</td></tr>)}{!loading && !recordRows.length && <tr><td colSpan={5} className="tt-empty">No report submissions for this period.</td></tr>}</tbody></table></div><div className="flex items-center justify-between gap-3 border-t p-4"><Button variant="outline" disabled={safeRecordPage===1} onClick={()=>setRecordPage(safeRecordPage-1)}>Previous</Button><span className="text-sm">Page {safeRecordPage} of {Math.max(1,Math.ceil(recordRows.length/20))}</span><Button variant="outline" disabled={safeRecordPage*20>=recordRows.length} onClick={()=>setRecordPage(safeRecordPage+1)}>Next</Button></div></section>

@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     const cutoff = period ? new Date(analyticsPeriodRange(period).end.getTime() - 1) : now;
     const { stats, trendData, categoryData } = summarizeAnalytics(reports, [], 0, [], cutoff, !period ? 6 : period.length === 4 ? 12 : 1);
     const { totalReports, pendingReports, resolvedReports, rejectedReports } = stats;
-    const evidence: ReportInsightEvidence = { totalReports, categories: categoryData, months: trendData };
+    const evidence: ReportInsightEvidence = { totalReports, counts: { pendingReports, resolvedReports, rejectedReports }, categories: categoryData, months: trendData };
     const reply = (text: string) => Response.json({ text, evidence }, { headers: { "Cache-Control": "no-store" } });
     if (!totalReports) return reply("");
     const categories = categoryData.map(({ name, value }) => ({ name, reports: value }));
