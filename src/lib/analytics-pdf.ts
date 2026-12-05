@@ -186,8 +186,8 @@ export async function downloadAnalyticsPdf(sections: AnalyticsPdfSection[], note
 }
 
 /** Open the same filtered document in the browser PDF viewer, which provides printing. */
-export async function openPrintableAnalyticsPdf(sections:AnalyticsPdfSection[],notes:string[]=[]) {
-  const preview=window.open("about:blank","_blank");
+export async function openPrintableAnalyticsPdf(sections:AnalyticsPdfSection[],notes:string[]=[],reservedPreview?:Window) {
+  const preview=reservedPreview || window.open("about:blank","_blank");
   if(!preview)throw new Error("Allow the PDF preview window to print selected records.");
   preview.opener=null;
   try {

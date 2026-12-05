@@ -19,10 +19,12 @@ import { DataState } from "@/components/ui/data-state";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import type { BarangayStat } from "@/components/ui/Map";
 import type { AnalyticsPdfSection } from "@/lib/analytics-pdf";
+import type { AnalyticsPdfExport } from "@/components/analytics/AnalyticsPdfDialog";
 import { ReportInsights } from "@/components/analytics/ReportInsights";
 
 const MapComponent = dynamic(() => import("@/components/ui/Map"), { ssr:false, loading:() => <p className="p-4">Loading map…</p> });
 const Charts = dynamic(() => import("@/components/analytics/AnalyticsCharts"), { ssr:false });
+const AnalyticsPdfDialog = dynamic(() => import("@/components/analytics/AnalyticsPdfDialog"));
 const ReportTrendChart = dynamic(() => import("@/components/analytics/AnalyticsCharts").then(module => module.ReportTrendChart), { ssr:false });
 type Source = "reports" | "events" | "educational_resources" | "schedules";
 type MappedReport = { barangay: BarangayName | null; type: string; resolved: boolean; date: Date | null };
@@ -44,8 +46,7 @@ export default function AnalyticsView() {
 
   const [recordPage,setRecordPage]=useState(1);
   const [expanded, setExpanded] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState("");
+  const [pdfExport, setPdfExport] = useState<AnalyticsPdfExport | null>(null);
   const [now, setNow] = useState(() => new Date());
   const loading = Object.values(data).some(value => value === null);
   const dataError = Object.values(errors).filter(Boolean).join(" ") || null;
@@ -128,10 +129,7 @@ export default function AnalyticsView() {
     {title:"Recorded resolutions by office",rows:summary.resolutionData},
     {title:"Report records - " + periodLabel,rows:[],records:recordRows},
   ];
-  async function exportPdf(section?: number,print=false) {
-    if (exporting) return;setExporting(true);setExportError("");
-    try {
-      const { downloadAnalyticsPdf,openPrintableAnalyticsPdf } = await import("@/lib/analytics-pdf");
+  function exportPdf(section?: number,print=false) {
       const documentSections=section === undefined ? sections : [sections[section]];
       const notes=["Selected period: " + periodLabel + ".",
         "Pending includes reports awaiting review or action. Rejected and resolved reports have their own counts.", CALAWIT_SERVICE_NOTE,
@@ -141,9 +139,11 @@ export default function AnalyticsView() {
         ...(summary.undatedReports ? [summary.undatedReports + " reports have no valid submission date and are excluded from the monthly trend."] : []),
         ...(gisNotice ? [gisNotice] : []),
         ...(reportPeriod && undatedCount ? [undatedCount+" undated reports are excluded from this period."] : [])];
-      if(print)await openPrintableAnalyticsPdf(documentSections,notes);
-      else await downloadAnalyticsPdf(documentSections,notes,(section===1?"Waste-Concern-Trend":section===4?"Collection-Analytics":"Analytics")+(reportPeriod?"-"+reportPeriod:"-All-Dates"));
-    } catch(error) {setExportError(error instanceof Error?error.message:"The PDF could not be generated. Please try again.");} finally {setExporting(false);}
+      setPdfExport({
+        title: section === 1 ? "Waste concern trend" : section === 4 ? "Collection report" : section === 7 ? "Report records" : "Reports and analytics",
+        filename: (section===1?"Waste-Concern-Trend":section===4?"Collection-Analytics":section===7?"Report-Records":"Analytics")+(reportPeriod?"-"+reportPeriod:"-All-Dates"),
+        periodLabel, sections: documentSections, notes, preferredAction: print ? "print" : "download",
+      });
   }
   function exportCsv() {
     const rows = [["Barangay","Total reports","Resolved","Pending"], ...tableRows.map(row => [row.name,row.total,row.resolved,row.pending]), ["Total",tableTotal.total,tableTotal.resolved,tableTotal.pending]];
@@ -152,7 +152,7 @@ export default function AnalyticsView() {
     const link = document.createElement("a");link.href=url;link.download=`TrashTrack-Barangay-Reports-${reportPeriod || "All-Dates"}.csv`;link.click();setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const metric = (value: number) => loading || dataError ? "—" : value;
-  const pdfDisabled = loading || !!dataError || exporting;
+  const pdfDisabled = loading || !!dataError;
   return <div className="mx-auto max-w-[1400px] space-y-6 pb-8">
     <DataState loading={loading} error={dataError} onRetry={() => {setData(emptyData);setErrors({});setGisLoading(true);setAttempt(value => value + 1);}} />
     <section className="tt-surface flex flex-wrap items-end gap-4 p-5" aria-label="Analytics reporting period">
@@ -173,8 +173,7 @@ export default function AnalyticsView() {
       </label>}
       <p className="flex-1 text-sm" role="status"><strong className="block">{periodLabel}</strong>All summaries, charts and exported records use this period (Philippine time).{reportPeriod && undatedCount>0 && <small className="mt-1 block">{undatedCount} undated reports excluded.</small>}</p>
     </section>
-    <div className="flex flex-wrap justify-end gap-3"><Button variant="outline" disabled={pdfDisabled || gisLoading} onClick={()=>void exportPdf(undefined,true)}><Printer/>Open printable PDF</Button><Button variant="outline" disabled={pdfDisabled || gisLoading} onClick={() => void exportPdf()}><Download />{exporting ? "Preparing PDF…" : "Download analytics PDF"}</Button><Button variant="outline" disabled={loading || gisLoading || !!dataError} onClick={exportCsv}>Export CSV</Button></div>
-    {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
+    <div className="flex flex-wrap justify-end gap-3"><Button variant="outline" disabled={pdfDisabled || gisLoading} onClick={()=>exportPdf(undefined,true)}><Printer/>Open printable PDF</Button><Button variant="outline" disabled={pdfDisabled || gisLoading} onClick={() => exportPdf()}><Download />Download analytics PDF</Button><Button variant="outline" disabled={loading || gisLoading || !!dataError} onClick={exportCsv}>Export CSV</Button></div>
     <section className="tt-metric-strip tt-analytics-metrics" aria-label="Analytics summary">
       <KpiCard title="Total Waste Reports" value={metric(stats.totalReports)} subtitle={periodLabel} icon={<FileText />} />
       <KpiCard title="Resolved Reports" value={metric(stats.resolvedReports)} subtitle="Reported concerns addressed" icon={<CheckCircle2 />} />
@@ -200,6 +199,7 @@ export default function AnalyticsView() {
     <section className="tt-surface p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2>Collection analytics</h2><p className="mt-1 text-xs text-muted-foreground">{summary.totalCollections} saved schedules · {periodLabel} · current saved outcomes</p></div><Button variant="outline" disabled={pdfDisabled} onClick={() => void exportPdf(4)}><Download />Download collection PDF</Button></div><div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{collectionData.map(item => <div key={item.name} className="rounded-xl border p-4"><span className="text-xs text-muted-foreground">{item.name}</span><strong className="mt-1 block text-2xl">{metric(item.value)}</strong><div className="mt-3 h-2 overflow-hidden rounded bg-muted"><div className="h-full bg-green-700" style={{width:(summary.totalCollections ? item.value / summary.totalCollections * 100 : 0) + "%"}} /></div></div>)}</div>{summary.historicalCollections>0 && <p className="mt-4 text-xs text-muted-foreground">{summary.historicalCollections} historical schedules use retired or unrecognized statuses and are excluded from these four outcome counts.</p>}</section>
     <section className="tt-surface overflow-hidden" aria-label="Report records for selected period"><div className="flex flex-wrap items-center justify-between gap-3 border-b p-5"><div><h2>Report records · {periodLabel}</h2><p className="mt-1 text-xs text-muted-foreground">{recordRows.length} submissions. The printable PDF includes every record in this period.</p></div><Button variant="outline" disabled={pdfDisabled} onClick={()=>void exportPdf(7,true)}><Printer/>Print report records</Button></div><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Submitted (PH)","Reference","Barangay","Concern","Current status"].map(label=><th key={label} className="p-4">{label}</th>)}</tr></thead><tbody>{recordRows.slice((safeRecordPage-1)*20,safeRecordPage*20).map(row=><tr key={row.reference} className="border-t"><td className="p-4">{row.date}</td><td className="max-w-48 break-all p-4">{row.reference}</td><td className="p-4">{row.barangay}</td><td className="p-4">{row.type}</td><td className="p-4">{row.status}</td></tr>)}{!loading && !recordRows.length && <tr><td colSpan={5} className="tt-empty">No report submissions for this period.</td></tr>}</tbody></table></div><div className="flex items-center justify-between gap-3 border-t p-4"><Button variant="outline" disabled={safeRecordPage===1} onClick={()=>setRecordPage(safeRecordPage-1)}>Previous</Button><span className="text-sm">Page {safeRecordPage} of {Math.max(1,Math.ceil(recordRows.length/20))}</span><Button variant="outline" disabled={safeRecordPage*20>=recordRows.length} onClick={()=>setRecordPage(safeRecordPage+1)}>Next</Button></div></section>
     <p className="text-sm text-muted-foreground">{stats.totalResources} educational resources available. {summary.undatedReports > 0 && summary.undatedReports + " reports without a valid date are excluded from the monthly trend."}</p>
+    {pdfExport && <AnalyticsPdfDialog report={pdfExport} onClose={() => setPdfExport(null)} />}
     <Dialog open={expanded} onOpenChange={setExpanded}><DialogContent className="sm:max-w-[calc(100vw-4rem)]"><DialogTitle>GIS Waste Monitoring Map</DialogTitle><DialogDescription>Uses the selected report type and date range. Colors show unresolved waste concerns.</DialogDescription><div className="relative isolate h-[65dvh]"><MapComponent barangayStats={mapStats} selectedBarangay={selectedBarangay} /></div></DialogContent></Dialog>
   </div>;
 }
