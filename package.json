@@ -7,8 +7,8 @@
   },
   "scripts": {
     "postinstall": "node scripts/patch-jwks-rsa.mjs",
-    "dev": "next dev -H 0.0.0.0 --webpack",
-    "build": "next build --webpack",
+    "dev": "node scripts/prepare-pdf-preview.mjs && next dev -H 0.0.0.0 --webpack",
+    "build": "node scripts/prepare-pdf-preview.mjs && next build --webpack",
     "build:vercel": "npm run check:runtime && npm run check:deployment -- --vercel && npm run build && npm run check:bundle",
     "check:runtime": "node --test tests/firebase-runtime.test.mjs",
     "check:deployment": "node scripts/check-deployment.mjs",
@@ -36,6 +36,7 @@
     "lucide-react": "^1.23.0",
     "next": "16.4.6",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "6.5.438",
     "qrcode": "^1.5.4",
     "qrcode.react": "^4.2.0",
     "react": "19.2.4",

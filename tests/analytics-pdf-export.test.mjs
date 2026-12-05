@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { PDFDocument } from "pdf-lib";
-import { buildAnalyticsPdf } from "../src/lib/analytics-pdf.ts";
+import { buildAnalyticsPdf, prepareAnalyticsPdf, downloadPreparedAnalyticsPdf, openPreparedAnalyticsPdf } from "../src/lib/analytics-pdf.ts";
 import { matchesReportInsightEvidence } from "../src/lib/analytics-pdf-model.ts";
 
 const evidence = {
@@ -61,4 +61,42 @@ test("empty analytics and a twelve-month trend generate valid PDFs", async () =>
     {kind:"categories",title:"Categories",rows:[{name:"Other",value:0}]},
   ],[],date,{assets});
   assert.equal((await PDFDocument.load(bytes)).getPageCount(),1);
+});
+
+test("preview, download and print share one complete PDF and its real page count", async t => {
+  const prepared = await prepareAnalyticsPdf([{kind:"records",title:"Complete register",rows:[],
+    records:Array.from({length:75},(_,index)=>({...record,reference:`DEMO-${index + 1}`}))}],[],{assets,periodLabel:"December 2026"});
+  const bytes = new Uint8Array(await prepared.blob.arrayBuffer());
+  assert.equal(prepared.blob.type,"application/pdf");
+  assert.equal(prepared.pageCount,(await PDFDocument.load(bytes)).getPageCount());
+  assert.ok(prepared.pageCount > 1);
+
+  const blobs = [], revoked = [], delays = [];
+  t.mock.method(URL,"createObjectURL",blob => {blobs.push(blob);return `blob:pdf-${blobs.length}`;});
+  t.mock.method(URL,"revokeObjectURL",url => revoked.push(url));
+  t.mock.method(globalThis,"setTimeout",(callback,delay) => {delays.push({callback,delay});return 0;});
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis,"document");
+  const link = {clicks:0,click(){this.clicks++;}};
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement:()=>link}});
+  t.after(() => {if(previousDocument) Object.defineProperty(globalThis,"document",previousDocument);else delete globalThis.document;});
+
+  downloadPreparedAnalyticsPdf(prepared,"Complete-Register");
+  let opened;
+  const preview = {opener:{},location:{replace:url=>{opened=url;}}};
+  openPreparedAnalyticsPdf(prepared,preview);
+  assert.deepEqual(blobs,[prepared.blob,prepared.blob]);
+  assert.equal(link.download,"TrashTrack-Complete-Register.pdf");
+  assert.equal(link.href,"blob:pdf-1");assert.equal(link.clicks,1);
+  assert.equal(opened,"blob:pdf-2");assert.equal(preview.opener,null);
+  assert.deepEqual(delays.map(item=>item.delay),[10_000,600_000]);
+  delays.forEach(item=>item.callback());
+  assert.deepEqual(revoked,["blob:pdf-1","blob:pdf-2"]);
+});
+
+test("an unavailable print tab releases the temporary PDF URL", async t => {
+  const revoked = [];
+  t.mock.method(URL,"createObjectURL",()=>"blob:failed-print");
+  t.mock.method(URL,"revokeObjectURL",url=>revoked.push(url));
+  assert.throws(()=>openPreparedAnalyticsPdf({blob:new Blob(),pageCount:1},{location:{replace(){throw new Error("Tab closed");}}}),/Tab closed/);
+  assert.deepEqual(revoked,["blob:failed-print"]);
 });

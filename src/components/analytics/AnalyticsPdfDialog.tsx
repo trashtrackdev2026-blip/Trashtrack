@@ -5,11 +5,12 @@ import Image from "next/image";
 import { AlertCircle, CalendarDays, CheckCircle2, Download, FileText, Layers3, LoaderCircle, Printer, RefreshCw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import type { AnalyticsPdfSection } from "@/lib/analytics-pdf";
+import type { AnalyticsPdfSection, PreparedAnalyticsPdf } from "@/lib/analytics-pdf";
 import type { ReportInsightEvidence } from "@/lib/analytics-data";
 import { matchesReportInsightEvidence } from "@/lib/analytics-pdf-model";
 import type { AnalyticsInterpretation } from "@/lib/analytics-pdf-model";
 import { staffRequest } from "@/lib/staff-client";
+import AnalyticsPdfPage from "./AnalyticsPdfPage";
 import styles from "./analytics-pdf-dialog.module.css";
 
 export type AnalyticsPdfExport = {
@@ -24,12 +25,20 @@ export type AnalyticsPdfExport = {
   interpretation?: AnalyticsInterpretation & {period: string};
 };
 
+type PdfPreview = {
+  report: AnalyticsPdfExport;
+  interpretation: string | undefined;
+  attempt: number;
+} & ({ document: PreparedAnalyticsPdf; error?: never } | { error: string; document?: never });
+
 export default function AnalyticsPdfDialog({ report, onClose }: {
   report: AnalyticsPdfExport;
   onClose: () => void;
 }) {
   const cached = report.insightEvidence && report.interpretation?.period === report.period && matchesReportInsightEvidence(report.insightEvidence, report.interpretation.evidence) ? report.interpretation : undefined;
-  const [sectionIndex, setSectionIndex] = useState(0);
+  const [page, setPage] = useState(1);
+  const [preview, setPreview] = useState<PdfPreview | null>(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [busy, setBusy] = useState<"download" | "print" | null>(null);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
@@ -40,10 +49,13 @@ export default function AnalyticsPdfDialog({ report, onClose }: {
   const aiRequest = useRef<Promise<AnalyticsInterpretation> | null>(cached ? Promise.resolve(cached) : null);
   const inFlight = useRef(false);
   const aiPending = includeInterpretation && !!report.insightEvidence && !aiText && !aiError;
-  const section = report.sections[sectionIndex];
-  const records = section?.records;
-  const rows = section?.rows ?? [];
-  const largest = Math.max(1, ...rows.map(row => row.value));
+  const interpretation = includeInterpretation ? aiText : undefined;
+  const aiBlocked = aiPending || (includeInterpretation && !!aiError);
+  const currentPreview = !aiBlocked && preview?.report === report && preview.interpretation === interpretation && preview.attempt === previewAttempt ? preview : null;
+  const pdfPreview = currentPreview?.document ? currentPreview : null;
+  const previewError = currentPreview?.error;
+  const previewPending = !aiBlocked && !currentPreview;
+  const currentPage = Math.min(page, pdfPreview?.document.pageCount ?? 1);
 
   useEffect(() => {
     if (!includeInterpretation || !report.insightEvidence) return;
@@ -60,8 +72,24 @@ export default function AnalyticsPdfDialog({ report, onClose }: {
     return () => { active = false; };
   }, [includeInterpretation, report.period, report.insightEvidence, aiAttempt]);
 
+  useEffect(() => {
+    if (aiBlocked) return;
+    let active = true;
+    void import("@/lib/analytics-pdf").then(async ({ prepareAnalyticsPdf }) => {
+      const document = await prepareAnalyticsPdf(report.sections, report.notes, {
+        title: report.title, periodLabel: report.periodLabel, interpretation,
+      });
+      if (!active) return;
+      setPreview({ report, interpretation, attempt: previewAttempt, document });
+    }).catch(failure => {
+      if (active) setPreview({ report, interpretation, attempt: previewAttempt,
+        error: failure instanceof Error ? failure.message : "The PDF preview could not be prepared. Please try again." });
+    });
+    return () => { active = false; };
+  }, [report, interpretation, aiBlocked, previewAttempt]);
+
   async function exportDocument(action: "download" | "print") {
-    if (inFlight.current || aiPending || (includeInterpretation && aiError)) return;
+    if (inFlight.current || !pdfPreview) return;
     inFlight.current = true;
     setBusy(action);
     setError("");
@@ -74,13 +102,12 @@ export default function AnalyticsPdfDialog({ report, onClose }: {
         if (!printWindow) throw new Error("Your browser blocked the print view. Allow popups for TrashTrack or download the PDF instead.");
         printWindow.opener = null;
       }
-      const { downloadAnalyticsPdf, openPrintableAnalyticsPdf } = await import("@/lib/analytics-pdf");
-      const options = { title: report.title, periodLabel: report.periodLabel, interpretation: includeInterpretation ? aiText : undefined };
+      const { downloadPreparedAnalyticsPdf, openPreparedAnalyticsPdf } = await import("@/lib/analytics-pdf");
       if (action === "print") {
-        await openPrintableAnalyticsPdf(report.sections, report.notes, printWindow!, options);
+        openPreparedAnalyticsPdf(pdfPreview.document, printWindow!);
         setReceipt("Print view opened. Use the print button in the PDF tab.");
       } else {
-        await downloadAnalyticsPdf(report.sections, report.notes, report.filename, options);
+        downloadPreparedAnalyticsPdf(pdfPreview.document, report.filename);
         setReceipt("Download started. Check your browser’s downloads for the PDF.");
       }
     } catch (failure) {
@@ -94,7 +121,7 @@ export default function AnalyticsPdfDialog({ report, onClose }: {
 
   const actionButton = (action: "download" | "print", primary: boolean) => (
     <Button type="button" variant={primary ? "default" : "outline"} className={primary ? styles.primary : styles.secondary}
-      disabled={busy !== null || aiPending || (includeInterpretation && !!aiError)} onClick={() => void exportDocument(action)}>
+      disabled={busy !== null || !pdfPreview} onClick={() => void exportDocument(action)}>
       {busy === action ? <LoaderCircle className={styles.spinner} aria-hidden="true" /> : action === "download" ? <Download aria-hidden="true" /> : <Printer aria-hidden="true" />}
       {busy === action ? "Preparing PDF…" : action === "download" ? "Download PDF" : "Open print view"}
     </Button>
@@ -119,9 +146,9 @@ export default function AnalyticsPdfDialog({ report, onClose }: {
             <div><dt><Layers3 aria-hidden="true" />Included sections</dt><dd>{report.sections.length} {report.sections.length === 1 ? "section" : "sections"}</dd></div>
             <div><dt>File name</dt><dd className={styles.filename}>TrashTrack-{report.filename}.pdf</dd></div>
           </dl>
-          <label className={styles.sectionPicker}>Preview a section
-            <select value={sectionIndex} onChange={event => setSectionIndex(Number(event.target.value))}>
-              {report.sections.map((item, index) => <option key={index} value={index}>{item.title}</option>)}
+          <label className={styles.pagePicker}>Jump to a PDF page
+            <select value={currentPage} disabled={!pdfPreview} onChange={event => setPage(Number(event.target.value))}>
+              {pdfPreview ? Array.from({length: pdfPreview.document.pageCount}, (_, index) => <option key={index} value={index + 1}>Page {index + 1} of {pdfPreview.document.pageCount}</option>) : <option value={1}>Preparing pages…</option>}
             </select>
           </label>
           <p className={styles.help}>Your selected reporting period and applicable map filters are preserved in the PDF.</p>
@@ -131,41 +158,32 @@ export default function AnalyticsPdfDialog({ report, onClose }: {
           </div>}
         </aside>
 
-        <section className={styles.preview} aria-label="Report data preview">
-          <div className={styles.previewLabel}><span>REPORT PREVIEW</span><span>{sectionIndex + 1} / {report.sections.length}</span></div>
-          <article className={styles.paper}>
-            <header className={styles.paperHeader}><span>TRASHTRACK / BALETE, BATANGAS</span><FileText aria-hidden="true" /></header>
-            <h2>{section?.title}</h2>
-            <p className={styles.paperPeriod}>{report.periodLabel} · Philippine time</p>
-            {records ? <>
-              <div className={styles.tableScroll}><table>
-                <thead><tr>{["Submitted", "Reference", "Barangay", "Concern", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
-                <tbody>{records.slice(0, 6).map((record, index) => <tr key={index}><td>{record.date}</td><td>{record.reference}</td><td>{record.barangay}</td><td>{record.type}</td><td>{record.status}</td></tr>)}</tbody>
-              </table></div>
-              <p className={styles.previewNote}>{records.length ? `Showing ${Math.min(6, records.length)} of ${records.length} records. Every record is included in the PDF.` : "No report records for this period."}</p>
-            </> : rows.length ? <>
-              <dl className={styles.chart}>{rows.slice(0, 8).map((row, index) => <div key={index}>
-                <dt>{row.name}</dt><dd>{row.value.toLocaleString("en-PH")}</dd>
-                <div className={styles.track} aria-hidden="true"><span style={{ width: `${Math.max(0, row.value / largest * 100)}%` }} /></div>
-              </div>)}</dl>
-              {rows.length > 8 && <p className={styles.previewNote}>Showing 8 of {rows.length} entries. Every entry is included in the PDF.</p>}
-            </> : <p className={styles.previewNote}>No data for this period.</p>}
-            <footer className={styles.paperFooter}>Municipal Environment and Natural Resources Office</footer>
-          </article>
-          {includeInterpretation && report.insightEvidence && <section className={styles.aiPreview} aria-label="PDF AI interpretation">
-            <h3><Sparkles aria-hidden="true" />AI interpretation</h3>
-            {aiPending && <p role="status"><LoaderCircle className={styles.spinner} aria-hidden="true" />Reading report trends…</p>}
-            {aiText && !aiError && <p className={styles.aiAnswer}>{aiText}</p>}
-            {aiError && <><p role="alert" className={styles.error}>{aiError}</p><Button type="button" variant="outline" size="sm" onClick={() => {aiRequest.current=null;setAiText("");setAiError("");setAiAttempt(value=>value+1);}}><RefreshCw aria-hidden="true" />Retry interpretation</Button><p>You can uncheck “Include AI interpretation” to export the report on its own.</p></>}
-          </section>}
-          <p className={styles.previewCaption}>Data preview. The PDF includes all selected sections and explanatory notes.</p>
+        <section className={styles.preview} aria-label="PDF document preview" aria-busy={aiPending || previewPending}>
+          <div className={styles.previewLabel}><span>PDF PREVIEW</span><span>{pdfPreview ? `${pdfPreview.document.pageCount} ${pdfPreview.document.pageCount === 1 ? "PAGE" : "PAGES"}` : "PREPARING"}</span></div>
+          {pdfPreview ? <div className={styles.paper}>
+            <AnalyticsPdfPage key={`${includeInterpretation}-${currentPage}`} pdf={pdfPreview.document} page={currentPage} />
+          </div> : <div className={styles.previewState}>
+            {aiBlocked && aiError ? <>
+              <Sparkles aria-hidden="true" /><h2>AI interpretation needs attention</h2>
+              <p role="alert" className={styles.error}>{aiError}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => {aiRequest.current=null;setAiText("");setAiError("");setAiAttempt(value=>value+1);}}><RefreshCw aria-hidden="true" />Retry interpretation</Button>
+              <p>You can uncheck “Include AI interpretation” to preview and export the report on its own.</p>
+            </> : previewError ? <>
+              <AlertCircle aria-hidden="true" /><h2>Unable to prepare the PDF</h2><p role="alert" className={styles.error}>{previewError}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setPreviewAttempt(value => value + 1)}><RefreshCw aria-hidden="true" />Retry preview</Button>
+            </> : <>
+              <LoaderCircle className={styles.spinner} aria-hidden="true" /><h2>{aiPending ? "Reading report trends…" : "Preparing your report…"}</h2>
+              <p role="status">{aiPending ? "The interpretation will appear inside your PDF." : "Laying out the charts, tables and report pages."}</p>
+            </>}
+          </div>}
+          <p className={styles.previewCaption}>This is the PDF used for download and print, including every selected record{includeInterpretation && report.insightEvidence ? " and the AI interpretation" : ""}.</p>
         </section>
       </div>
 
       <footer className={styles.footer}>
         <div className={styles.status}>
           {error ? <p role="alert" className={styles.error}><AlertCircle aria-hidden="true" />{error}</p> :
-            <p role="status">{receipt ? <CheckCircle2 aria-hidden="true" /> : <FileText aria-hidden="true" />}{aiPending ? "Preparing AI interpretation…" : includeInterpretation && aiError ? "AI interpretation needs attention." : busy ? "Preparing your PDF…" : receipt || "Ready to export from TrashTrack."}</p>}
+            <p role="status">{receipt ? <CheckCircle2 aria-hidden="true" /> : <FileText aria-hidden="true" />}{aiPending ? "Preparing AI interpretation…" : includeInterpretation && aiError ? "AI interpretation needs attention." : previewError ? "PDF preview needs attention." : previewPending || busy ? "Preparing your PDF…" : receipt || "Ready to export from TrashTrack."}</p>}
         </div>
         <div className={styles.actions}>
           {actionButton(report.preferredAction === "download" ? "print" : "download", false)}
