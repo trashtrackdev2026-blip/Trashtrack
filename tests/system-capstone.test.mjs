@@ -41,12 +41,13 @@ test("photo and video evidence is validated together and legacy imageUrl still p
   assert.throws(() => reportSubmission({ ...body, description: "  " }, profile, boundaries, "demo"));
 });
 
-test("Other report subjects are trimmed and validated while old clients can omit the new field", () => {
+test("Other report subjects are required for every client and stored without surrounding spaces", () => {
   const other = { ...body, type: "Other" };
-  assert.equal(reportSubmission(other, profile, boundaries, "demo").subject, undefined);
+  assert.throws(() => reportSubmission(other, profile, boundaries, "demo"), /Enter a subject/);
   assert.equal(reportSubmission({ ...other, subject: "  Waste near the footpath  " }, profile, boundaries, "demo").subject, "Waste near the footpath");
   assert.equal(reportSubmission({ ...body, subject: "Unrelated" }, profile, boundaries, "demo").subject, undefined);
-  for (const subject of ["", " ", 1, "a".repeat(121)]) {
+  assert.equal(reportSubmission({ ...other, subject: "a".repeat(120) }, profile, boundaries, "demo").subject.length, 120);
+  for (const subject of [undefined, null, "", " \t\n", 1, "a".repeat(121)]) {
     assert.throws(() => reportSubmission({ ...other, subject }, profile, boundaries, "demo"), /Enter a subject/);
   }
 });

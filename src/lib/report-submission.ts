@@ -18,10 +18,9 @@ export function reportSubmission(body: Record<string, unknown>, profile: Record<
     throw new StaffAccessError("Enter a description and attach at least one photo. You can attach up to five photos or videos.", 400);
   }
   let subject: string | undefined;
-  // Older resident builds do not send a subject.
-  if (body.type === "Other" && body.subject !== undefined) {
+  if (body.type === "Other") {
     if (typeof body.subject !== "string" || !body.subject.trim() || body.subject.trim().length > 120) {
-      throw new StaffAccessError("Enter a subject of up to 120 characters for an Other report.", 400);
+      throw new StaffAccessError("Enter a subject/title of 1 to 120 characters for an Other report.", 400);
     }
     subject = body.subject.trim();
   }

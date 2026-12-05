@@ -17,7 +17,7 @@ const [longitude, latitude] = data.features.find(item => item.properties.name ==
 process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME = "demo";
 const photo = { type: "image", url: "https://res.cloudinary.com/demo/image/upload/photo.jpg" };
 const video = { type: "video", url: "https://res.cloudinary.com/demo/video/upload/clip.mp4" };
-const body = { requestId: "1ed8f083-0b44-4c26-bfd7-d53f6cbec171", type: "Other", description: "Uncollected waste", latitude, longitude, attachments: [photo] };
+const body = { requestId: "1ed8f083-0b44-4c26-bfd7-d53f6cbec171", type: "Other", subject: "Waste near the footpath", description: "Uncollected waste", latitude, longitude, attachments: [photo] };
 
 function fixture(options = {}) {
   const records = new Map([["users/resident", { role: "Resident", barangay: "Sala", name: "Verified resident", ...options.currentProfile }]]);
@@ -70,6 +70,23 @@ function fixture(options = {}) {
   new Function("require", "exports", code)(name => modules[name] || require(name), exported);
   return { records, get photoReviews() { return photoReviews; }, setNow: time => { now = Date.parse(time); }, post: input => exported.POST(new Request("http://localhost/api/reports/submit", { method: "POST", body: JSON.stringify(input) })) };
 }
+
+test("an Other report requires its subject before photo analysis, quota writes or saving", async () => {
+  for (const subject of [undefined, null, "", " \t\n", 42, "a".repeat(121)]) {
+    const app = fixture();
+    const response = await app.post({...body, subject});
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /subject\/title/);
+    assert.equal(app.photoReviews, 0);
+    assert.equal(app.records.size, 1);
+  }
+  const app = fixture();
+  const response = await app.post({...body, subject:"  Waste near the footpath  "});
+  assert.equal(response.status, 200);
+  const {id} = await response.json();
+  assert.equal(app.records.get(`reports/${id}`).subject, "Waste near the footpath");
+  assert.equal((await fixture().post({...body,type:"Illegal Dumping",subject:undefined})).status, 200);
+});
 
 test("report save retries commit exactly once and use the authenticated reporter", async () => {
   const app = fixture();
