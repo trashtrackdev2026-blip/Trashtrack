@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { buildAnalyticsPdf, prepareAnalyticsPdf, downloadPreparedAnalyticsPdf, openPreparedAnalyticsPdf } from "../src/lib/analytics-pdf.ts";
 import { matchesReportInsightEvidence } from "../src/lib/analytics-pdf-model.ts";
+import { analyticsPdfResults, percentage } from "../src/lib/analytics-pdf-results.ts";
 
 const evidence = {
   totalReports: 3, counts: {pendingReports: 1, resolvedReports: 1, rejectedReports: 1},
@@ -16,6 +17,31 @@ const assets = {
 };
 const date = new Date("2026-12-05T10:00:00+08:00");
 const record = {date:"Dec 5, 2026, 8:30 AM",reference:"DEMO-001",barangay:"Poblacion",type:"Other",status:"Resolved"};
+
+test("PDF findings use the selected totals and recommendations follow the recorded outcomes", () => {
+  const summary = { kind: "summary", rows: [
+    { name: "Total reports", value: 137 }, { name: "Resolved", value: 43 },
+    { name: "Pending (all active stages)", value: 86 }, { name: "Rejected", value: 8 },
+  ] };
+  const categories = { kind: "categories", rows: [
+    { name: "Garbage Overflow", value: 55 }, { name: "Missed Collection", value: 55 }, { name: "Other", value: 27 },
+  ] };
+  const collections = { kind: "collections", rows: [
+    { name: "Completed", value: 15 }, { name: "Active", value: 8 },
+    { name: "Unfinished", value: 3 }, { name: "Failed", value: 1 },
+  ] };
+  const report = analyticsPdfResults([summary, categories, collections]);
+  assert.match(report.results[0], /43 were resolved \(31\.4%\), 86 remain pending \(62\.8%\), and 8 were rejected \(5\.8%\)/);
+  assert.match(report.results[1], /Garbage Overflow, Missed Collection tied .*55 submissions each \(40\.1% each of categorized reports\)/);
+  assert.match(report.results[2], /15 of 27 .*\(55\.6%\).*4 were failed or unfinished \(14\.8%\)/);
+  assert.match(report.solutions.join(" "), /oldest pending reports/);
+  assert.match(report.solutions.join(" "), /replacement schedule/);
+  assert.equal(analyticsPdfResults([collections]).results.length, 1);
+  assert.match(analyticsPdfResults([{ kind: "collections", rows: [] }]).results[0], /No reports or collection outcomes/);
+  assert.deepEqual(analyticsPdfResults([{ kind: "records", rows: [], records: [record] }]), { results: [], solutions: [] });
+  assert.equal(percentage(0, 0), "N/A");
+  assert.equal(percentage(0, 27), "0%");
+});
 
 test("PDF interpretations must match counts, including status-only changes", () => {
   assert.equal(matchesReportInsightEvidence(evidence, structuredClone(evidence)), true);

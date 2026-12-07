@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import type { AnalyticsPoint } from "./analytics-data.ts";
 import type { AnalyticsPdfOptions, AnalyticsPdfSection } from "./analytics-pdf-model.ts";
+import { analyticsPdfResults, percentage, reportCounts, sumCounts } from "./analytics-pdf-results.ts";
 
 const W = 595.28, H = 841.89, M = 34, WIDTH = W - M * 2, LIMIT = 786;
 const hex = (value: string) => rgb(parseInt(value.slice(1, 3), 16) / 255, parseInt(value.slice(3, 5), 16) / 255, parseInt(value.slice(5, 7), 16) / 255);
@@ -95,20 +96,21 @@ export async function renderAnalyticsPdf(sections: AnalyticsPdfSection[], notes:
     top += 8;
   }
   function metrics(rows: AnalyticsPoint[]) {
+    const { total, resolved, pending, rejected } = reportCounts(rows);
     const values = [
-      [rows.find(row => row.name === "Total reports")?.value || 0, "Total reports"],
-      [rows.find(row => row.name === "Resolved")?.value || 0, "Resolved"],
-      [rows.find(row => row.name.startsWith("Pending"))?.value || 0, "Pending"],
-      [rows.find(row => row.name === "Rejected")?.value || 0, "Rejected"],
+      [total, "Total reports"], [resolved, "Resolved"], [pending, "Pending"], [rejected, "Rejected"],
     ] as const;
-    box(M, top, WIDTH, 76, green, 13);
+    box(M, top, WIDTH, 83, green, 13);
     values.forEach(([value, label], index) => {
       const x = M + index * WIDTH / 4;
       text(value, x + 19, top + 10, String(value).length > 7 ? 21 : 29, bold, paper);
       text(label, x + 19, top + 51, 9.3, font, sage);
-      if (index) line(x, top + 18, x, top + 58, hex("#4b6e50"));
+      if (index) {
+        text(percentage(value, total), x + 19, top + 64, 9, bold, paper);
+        line(x, top + 18, x, top + 65, hex("#4b6e50"));
+      }
     });
-    top += 103;
+    top += 107;
   }
   function monthlyChart(rows: AnalyticsPoint[], x: number, y: number, width: number, height: number) {
     const currentMonth = now.toLocaleDateString("en-US", {timeZone:"Asia/Manila",month:"short",year:"2-digit"});
@@ -132,7 +134,7 @@ export async function renderAnalyticsPdf(sections: AnalyticsPdfSection[], notes:
     if (rows.some(row => row.name === currentMonth)) text("* Current month is incomplete.", left, bottom + 32, 8, font, muted);
   }
   function categoryChart(rows: AnalyticsPoint[], x: number, y: number, width: number) {
-    const total = rows.reduce((sum, row) => sum + row.value, 0), cx = x + width / 2, cy = y + 55, radius = 48;
+    const total = sumCounts(rows), cx = x + width / 2, cy = y + 55, radius = 48;
     let angle = -Math.PI / 2;
     if (!total) page.drawCircle({ x: cx, y: H - cy, size: radius, color: rule });
     rows.forEach((row, index) => {
@@ -151,26 +153,59 @@ export async function renderAnalyticsPdf(sections: AnalyticsPdfSection[], notes:
     rows.forEach((row, index) => {
       const yy = y + 115 + index * 17;
       box(x, yy + 3, 6, 6, palette[index % palette.length], 2);
-      text(row.name, x + 13, yy, 8.5); right(row.value, x + width, yy, 9, bold, green);
+      text(row.name, x + 13, yy, 8.5);
+      right(`${row.value} (${percentage(row.value, total)})`, x + width, yy, 9, bold, green);
     });
+  }
+  function resultsAndSolutions() {
+    const { results, solutions } = analyticsPdfResults(sections);
+    if (!results.length) return;
+    const title = "Results and recommended solutions";
+    const padding = 14, gap = 22, columnWidth = (WIDTH - padding * 2 - gap) / 2;
+    const columns = [results, solutions].map(items => items.map(item => wrap(item, columnWidth, 9)));
+    const bodyHeight = Math.max(...columns.map(items => items.reduce((height, lines) => height + lines.length * 12 + 7, 0)));
+    const startsPage = top + 47 + bodyHeight + padding > LIMIT;
+    if (startsPage) newPage(title);
+    const columnTop = startsPage ? 14 : 32;
+    const height = columnTop + 15 + bodyHeight + padding;
+    box(M, top, WIDTH, height, pale, 11);
+    if (!startsPage) text(title, M + padding, top + 12, 14, bold, green);
+    columns.forEach((items, index) => {
+      const x = M + padding + index * (columnWidth + gap);
+      let y = top + columnTop;
+      text(index === 0 ? "RECORDED RESULTS" : "RECOMMENDED ACTIONS", x, y, 8.5, bold, green);
+      y += 15;
+      for (const lines of items) {
+        lines.forEach((value, lineIndex) => text(value, x, y + lineIndex * 12, 9));
+        y += lines.length * 12 + 7;
+      }
+    });
+    top += height + 16;
   }
   function interpretation(value: string) {
     const lines = wrap(value, WIDTH - 30, 9.8);
     let offset = 0;
     while (offset < lines.length) {
-      ensure(91, "AI interpretation");
-      const capacity = Math.max(1, Math.floor((LIMIT - top - 44) / 13));
-      const visible = Math.min(capacity, lines.length - offset), height = visible * 13 + 44;
+      const startsPage = top + 91 > LIMIT;
+      const title = offset ? "AI interpretation (continued)" : "AI interpretation";
+      if (startsPage) newPage(title);
+      const textInset = startsPage ? 14 : 35;
+      const padding = textInset + 9;
+      const capacity = Math.max(1, Math.floor((LIMIT - top - padding) / 13));
+      const visible = Math.min(capacity, lines.length - offset), height = visible * 13 + padding;
       box(M, top, WIDTH, height, pale, 11);
-      text(offset ? "AI interpretation (continued)" : "AI interpretation", M + 15, top + 12, 14, bold, green);
-      lines.slice(offset, offset + visible).forEach((valueLine, index) => text(valueLine, M + 15, top + 35 + index * 13, 9.8));
+      if (!startsPage) text(title, M + 15, top + 12, 14, bold, green);
+      lines.slice(offset, offset + visible).forEach((valueLine, index) => text(valueLine, M + 15, top + textInset + index * 13, 9.8));
       top += height + 14; offset += visible;
     }
   }
   function collections(section: AnalyticsPdfSection) {
-    ensure(85, "Collection outcomes"); text("Collection outcomes", M, top, 14, bold, green);
-    const total = section.rows.reduce((sum, row) => sum + row.value, 0);
-    right(total + " recorded outcomes", W - M, top + 5, 8.5, font, muted); top += 29;
+    const title = "Collection outcomes";
+    const startsPage = top + 62 + Math.ceil(section.rows.length / 4) * 20 > LIMIT;
+    if (startsPage) newPage(title);
+    else text(title, M, top, 14, bold, green);
+    const total = sumCounts(section.rows);
+    right(total + " schedules with a recorded status", W - M, top + 5, 8.5, font, muted); top += 29;
     let x = M;
     box(M, top, WIDTH, 11, pale);
     for (const row of section.rows) {
@@ -180,21 +215,26 @@ export async function renderAnalyticsPdf(sections: AnalyticsPdfSection[], notes:
     top += 28;
     section.rows.forEach((row, index) => {
       const xx = M + index % 4 * WIDTH / 4, yy = top + Math.floor(index / 4) * 20;
-      box(xx, yy + 4, 6, 6, outcomeColor(row.name), 2); text(row.name + "  " + row.value, xx + 12, yy, 9, bold, green);
+      box(xx, yy + 4, 6, 6, outcomeColor(row.name), 2);
+      text(`${row.name} ${row.value} (${percentage(row.value, total)})`, xx + 12, yy, 9, bold, green);
     });
     top += Math.ceil(section.rows.length / 4) * 20 + 5;
   }
   function barRows(section: AnalyticsPdfSection) {
     heading(section.title, 40);
     if (!section.rows.length) { paragraph("No data for this period."); return; }
-    const largest = Math.max(1, ...section.rows.map(row => row.value));
+    const shareTotal = section.kind === "resolutions" || section.kind === "categories" ? sumCounts(section.rows) : undefined;
+    const scale = shareTotal || Math.max(1, ...section.rows.map(row => row.value));
+    if (section.kind === "resolutions") paragraph("Shares are based on resolved reports with a recorded office.", section.title);
     for (const row of section.rows) {
-      const lines = wrap(row.name, WIDTH - 72, 10), height = lines.length * 13 + 22;
+      const value = shareTotal === undefined ? row.value : `${row.value} (${percentage(row.value, shareTotal)})`;
+      const valueWidth = bold.widthOfTextAtSize(String(value), 10);
+      const lines = wrap(row.name, WIDTH - valueWidth - 16, 10), height = lines.length * 13 + 22;
       ensure(height, section.title);
       lines.forEach((value, index) => text(value, M, top + index * 13));
-      right(row.value, W - M, top, 10, bold, green);
+      right(value, W - M, top, 10, bold, green);
       box(M, top + lines.length * 13 + 5, WIDTH, 5, pale, 2);
-      if (row.value > 0) box(M, top + lines.length * 13 + 5, WIDTH * row.value / largest, 5, green, 2);
+      if (row.value > 0) box(M, top + lines.length * 13 + 5, WIDTH * row.value / scale, 5, green, 2);
       top += height;
     }
     top += 13;
@@ -218,13 +258,13 @@ export async function renderAnalyticsPdf(sections: AnalyticsPdfSection[], notes:
       if (top + height > LIMIT) { newPage("Barangay breakdown (continued)"); tableHead(); }
       if (index % 2 === 0) box(M, top, WIDTH, height, pale);
       label.forEach((value, lineIndex) => text(value, M + 13, top + 7 + lineIndex * 13));
-      [row.total, row.resolved, row.pending].forEach((value, column) => right(value, anchors[column], top + 7));
+      [row.total, `${row.resolved} (${percentage(row.resolved, row.total)})`, row.pending].forEach((value, column) => right(value, anchors[column], top + 7));
       top += height; line(M, top, W - M, top);
     });
     if (top + 33 > LIMIT) { newPage("Barangay breakdown (continued)"); tableHead(); }
     box(M, top, WIDTH, 33, hex("#dfe9d1")); text("Total in this view", M + 13, top + 10, 10, bold, green);
-    totals.forEach((value, index) => right(value, anchors[index], top + 10, 10, bold, green)); top += 51;
-    paragraph("Mapped totals exclude rejected reports and records without a verified barangay. Map filters may further narrow this table.");
+    [totals[0], `${totals[1]} (${percentage(totals[1], totals[0])})`, totals[2]].forEach((value, index) => right(value, anchors[index], top + 10, 10, bold, green)); top += 51;
+    paragraph("Resolved percentages are based on the mapped total in each row. Mapped totals exclude rejected reports and records without a verified barangay. Map filters may further narrow this table.");
   }
   function recordTable(section: AnalyticsPdfSection) {
     newPage("Report register");
@@ -273,26 +313,31 @@ export async function renderAnalyticsPdf(sections: AnalyticsPdfSection[], notes:
   const summary = sections.find(section => section.kind === "summary"), trend = sections.find(section => section.kind === "trend"), categories = sections.find(section => section.kind === "categories"), collection = sections.find(section => section.kind === "collections");
   const consumed = new Set<AnalyticsPdfSection>();
   if (!sections.length || sections.some(section => !section.records && !section.barangays)) newPage(options.title || (isRegister ? "Report register" : "Reports & analytics"), true);
-  if (summary && trend && categories && trend.rows.length <= 12 && categories.rows.length <= 5) {
+  const overview = summary && trend && categories && trend.rows.length <= 12 && categories.rows.length <= 5;
+  if (overview) {
     metrics(summary.rows); text("Waste concerns at a glance", M, top, 15.7, bold, green); top += 28;
     text(trend.title, M, top, 9.4, bold); text("Reported categories", M + 337, top, 10, bold);
     monthlyChart(trend.rows, M, top + 32, 300, 113); categoryChart(categories.rows, M + 337, top + 17, WIDTH - 337);
     top += 211;
     [summary, trend, categories].forEach(section => consumed.add(section));
+    resultsAndSolutions();
     if (options.interpretation?.trim()) interpretation(options.interpretation);
     if (collection) { collections(collection); consumed.add(collection); }
   } else {
     for (const section of sections.filter(section => section.kind === "trend" && section.rows.length <= 12)) {
-      heading(section.title, 220); monthlyChart(section.rows, M, top + 10, WIDTH, 170); top += 219; consumed.add(section);
+      heading(section.title, 232); monthlyChart(section.rows, M, top + 10, WIDTH, 170); top += 232; consumed.add(section);
     }
     if (options.interpretation?.trim()) interpretation(options.interpretation);
   }
-  // Barangay comparisons and the complete register get dedicated pages and repeated table headers.
-  for (const section of sections.filter(section => section.barangays)) { barangayTable(section); consumed.add(section); }
+  // Finish the charts before starting the dedicated barangay and register pages.
   for (const section of sections) {
-    if (consumed.has(section) || section.records) continue;
-    if (section.kind === "collections") collections(section); else barRows(section);
+    if (consumed.has(section) || section.records || section.barangays) continue;
+    if (section.kind === "summary") { heading(section.title, 83); metrics(section.rows); }
+    else if (section.kind === "collections") collections(section);
+    else barRows(section);
   }
+  if (!overview) resultsAndSolutions();
+  for (const section of sections.filter(section => section.barangays)) barangayTable(section);
   for (const section of sections.filter(section => section.records)) recordTable(section);
   const remainingNotes = notes.filter(note => !note.startsWith("Selected period:"));
   if (remainingNotes.length) { top += 8; heading("How to read this report", 35); remainingNotes.forEach(note => paragraph(note)); }
